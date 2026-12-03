@@ -205,8 +205,15 @@ class ArionNeuralCore(private val modelFile: File) {
             out.writeUTF(MAGIC); out.writeInt(VOCAB); out.writeInt(HIDDEN)
             listOf(wx, wh, wy, bh, by).forEach { a -> out.writeInt(a.size); a.forEach(out::writeFloat) }
         }
-        if (modelFile.exists() && !modelFile.delete()) error("Eski ARION modeli almashtirilmadi")
-        if (!temp.renameTo(modelFile)) error("ARION modeli diskka saqlanmadi")
+        val backup = File(modelFile.parentFile, modelFile.name + ".bak")
+        if (backup.exists() && !backup.delete()) error("ARION model zaxirasini tozalab bo‘lmadi")
+        val hadOld = modelFile.exists()
+        if (hadOld && !modelFile.renameTo(backup)) error("Eski ARION modelini zaxiralab bo‘lmadi")
+        if (!temp.renameTo(modelFile)) {
+            if (hadOld) backup.renameTo(modelFile)
+            error("ARION modeli diskka saqlanmadi")
+        }
+        if (backup.exists()) backup.delete()
     }
 
     @Synchronized
