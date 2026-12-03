@@ -2043,6 +2043,68 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun openLocalModelManager() {
+        val mode = getSharedPreferences("arion_local_ai", Context.MODE_PRIVATE).getBoolean("local_only", false)
+        val file = localModelFile
+        val state = localModelRuntime.state()
+        val summary = "Model fayli: " + if (file.isFile) "${file.length() / (1024L * 1024L)} MB" else "tanlanmagan" +
+            "\nHolati: ${state.status}\nMahalliy-only: ${if (mode) "yoqilgan" else "o‘chiq"}" +
+            "\n\n70B model 6 GB RAMli A17 da ishlamaydi. Telefon uchun mos quantized GGUF fayli kerak."
+        val actions = arrayOf("GGUF modelini tanlash", "Modelni yuklash", if (mode) "Mahalliy-only rejimni o‘chirish" else "Mahalliy-only rejimni yoqish", "Modelni bo‘shatish")
+        android.app.AlertDialog.Builder(this).setTitle("ARION TELEFON MODELI").setMessage(summary)
+            .setItems(actions) { _, which ->
+                when (which) {
+                    0 -> startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "*/*" }, 8501)
+                    1 -> loadLocalModel()
+                    2 -> getSharedPreferences("arion_local_ai", Context.MODE_PRIVATE).edit().putBoolean("local_only", !mode).apply()
+                    3 -> thread { try { localModelRuntime.close() } catch (_: Exception) {} }
+                }
+            }.setNegativeButton("YOPISH", null).show()
+    }
+
+    @Deprecated("SAF callback")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != 8501 || resultCode != Activity.RESULT_OK) return
+        val uri = data?.data ?: return
+        thread(name = "arion-model-import") {
+            try {
+                val dir = File(filesDir, "arion_models")
+                if (!dir.exists() && !dir.mkdirs()) error("Model papkasi yaratilmadi")
+                val temp = File(dir, localModelFile.name + ".part")
+                contentResolver.openInputStream(uri)?.use { input -> FileOutputStream(temp).use { output -> input.copyTo(output) } } ?: error("Fayl ochilmadi")
+                if (temp.length() < 1024L * 1024L) { temp.delete(); error("GGUF fayli noto‘g‘ri yoki to‘liq emas") }
+                if (localModelFile.exists() && !localModelFile.delete()) error("Eski model almashtirilmadi")
+                if (!temp.renameTo(localModelFile)) error("Model saqlanmadi")
+                runOnUiThread { Toast.makeText(this, "Model ko‘chirildi. Endi uni yuklang.", Toast.LENGTH_LONG).show(); openLocalModelManager() }
+            } catch (e: Exception) { runOnUiThread { Toast.makeText(this, "Import xatosi: " + (e.message ?: "noma’lum"), Toast.LENGTH_LONG).show() } }
+        }
+    }
+
+    private fun loadLocalModel() {
+        if (!localModelFile.isFile) { Toast.makeText(this, "Avval GGUF faylini tanlang", Toast.LENGTH_LONG).show(); return }
+        status.text = "ARION lokal modeli yuklanmoqda…"
+        thread(name = "arion-model-load") {
+            try { localModelRuntime.load(localModelFile, 1024); runOnUiThread { status.text = "Mahalliy model tayyor"; Toast.makeText(this, "ARION lokal modeli yuklandi", Toast.LENGTH_LONG).show() } }
+            catch (e: Exception) { runOnUiThread { status.text = ""; android.app.AlertDialog.Builder(this).setTitle("MODEL YUKLANMADI").setMessage(e.message ?: "Xato").setPositiveButton("YOPISH", null).show() } }
+        }
+    }
+
+    private fun askLocalBackend(question: String, speakAnswer: Boolean) {
+        if (waitingForAnswer) return
+        waitingForAnswer = true
+        status.text = "ARION telefon ichidagi modelda ishlayapti…"
+        thread(name = "arion-local-inference") {
+            var answer: String
+            try {
+                val memory = getSharedPreferences("arion_memory", Context.MODE_PRIVATE).getString("notes", "").orEmpty().take(2000)
+                val prompt = buildString { append("Sen ARIONsan. O‘zbek tilida aniq javob ber. Bilmagan narsangni to‘qima.\n"); if (memory.isNotBlank()) append("Xotira: ").append(memory).append("\n"); append("Foydalanuvchi: ").append(question).append("\nARION:") }
+                answer = localModelRuntime.generate(prompt, 256).trim().ifBlank { "Mahalliy model bo‘sh javob qaytardi." }
+                synchronized(chatHistory) { chatHistory.add(JSONObject().put("role", "user").put("content", question)); chatHistory.add(JSONObject().put("role", "assistant").put("content", answer)); while (chatHistory.size > 30) chatHistory.removeAt(0) }
+            } catch (e: Exception) { answer = "Mahalliy model xatosi: " + (e.localizedMessage ?: e.javaClass.simpleName) }
+            runOnUiThread { waitingForAnswer = false; status.text = ""; addMessage("ARION", answer); if (speakAnswer) speak(speechFriendlyText(answer)) else if (liveMode) resumeLiveListening() }
+        }
+    }
     private fun askBackend(question: String, speakAnswer: Boolean) {
         if (handleDeviceCommand(question)) return
         val localOnly = getSharedPreferences("arion_local_ai", Context.MODE_PRIVATE)
