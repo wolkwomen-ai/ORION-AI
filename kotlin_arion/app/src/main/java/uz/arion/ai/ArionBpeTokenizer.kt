@@ -138,8 +138,15 @@ class ArionBpeTokenizer private constructor(
             }
             output.flush()
         }
-        if (file.exists() && !file.delete()) error("Eski tokenizer faylini almashtirib bo‘lmadi.")
-        if (!temp.renameTo(file)) error("Tokenizer faylini saqlab bo‘lmadi.")
+        val backup = File(file.parentFile, file.name + ".bak")
+        if (backup.exists() && !backup.delete()) error("Tokenizer zaxira faylini tozalab bo‘lmadi.")
+        val hadOld = file.exists()
+        if (hadOld && !file.renameTo(backup)) error("Eski tokenizer faylini zaxiralab bo‘lmadi.")
+        if (!temp.renameTo(file)) {
+            if (hadOld) backup.renameTo(file)
+            error("Tokenizer faylini saqlab bo‘lmadi.")
+        }
+        if (backup.exists()) backup.delete()
     }
 
     private fun unusedPairKey(left: Int, right: Int): Long =
