@@ -194,6 +194,27 @@ class ArionTinyTransformer(
     @Synchronized fun nextTokenLogits(tokenIds: IntArray): FloatArray =
         logitsFromHidden(forwardLastHidden(tokenIds))
 
+    /** Measures mean next-token cross-entropy on a fixed sequence without changing model weights. */
+    @Synchronized fun averageNextTokenLoss(tokenIds: IntArray): Float {
+        require(tokenIds.size >= 3) { "Baholash uchun kamida 3 ta token kerak." }
+        require(tokenIds.all { it in 0 until vocabularySize }) { "Korpusda noma’lum token bor." }
+        var total = 0.0
+        var count = 0
+        for (targetIndex in 1 until tokenIds.size) {
+            val start = maxOf(0, targetIndex - contextLength)
+            val context = tokenIds.copyOfRange(start, targetIndex)
+            val target = tokenIds[targetIndex]
+            val logits = logitsFromHidden(forwardLastHidden(context))
+            var maxLogit = -Float.MAX_VALUE
+            for (value in logits) if (value > maxLogit) maxLogit = value
+            var denominator = 0.0
+            for (value in logits) denominator += exp((value - maxLogit).toDouble())
+            total += kotlin.math.ln(denominator) - (logits[target] - maxLogit).toDouble()
+            count++
+        }
+        return (total / count).toFloat()
+    }
+
     /**
      * Trains a separate linear output projection with exact next-token cross-entropy gradients.
      * The Transformer backbone (token embeddings, attention, FFN and normalization) is frozen.
