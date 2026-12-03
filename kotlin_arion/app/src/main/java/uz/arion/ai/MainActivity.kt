@@ -354,7 +354,7 @@ class MainActivity : Activity() {
         drawer.addView(scrollMenu, LinearLayout.LayoutParams(-1, 0, 1f))
 
         val footer = TextView(this).apply {
-            text = "ARION AI  •  3.7.0"
+            text = "ARION AI  •  5.0.0"
             textSize = 11f
             setTextColor(Color.GRAY)
             setPadding(dp(8), dp(14), dp(8), dp(4))
@@ -1394,13 +1394,34 @@ class MainActivity : Activity() {
             }.getOrDefault("hali tayyorlanmagan") +
             "\nMahalliy server: ${if (isLocalServerServiceRunning()) "ishlayapti" else "to‘xtagan"}" +
             "\nManzil: http://127.0.0.1:18765" +
-            "\n\nTransformer endi butun blok bo‘yicha tajribaviy backpropagation va Adam bilan o‘qitiladi. Bu hali katta, sifatli suhbat modeli emas; o‘quv matnlari telefonning shaxsiy xotirasida qoladi."
-        val actions = arrayOf("O‘quv matnini qo‘shish va o‘qitish", "Model va o‘quv xotirasi holati", "Mahalliy serverni qayta ishga tushirish", "O‘quv matnlarini tozalash")
-        android.app.AlertDialog.Builder(this).setTitle("ARION — TELEFON ICHIDAGI TIZIM")
-            .setMessage(summary).setItems(actions) { _, which ->
+            "\n\nBu kichik tajribaviy telefon modeli; katta, sifatli suhbat modeli emas. O‘quv matnlari telefonning shaxsiy xotirasida saqlanadi."
+
+        // Android AlertDialog does not reliably display setMessage() together with setItems().
+        // Put the primary training action on a visible button and keep the other actions separate.
+        android.app.AlertDialog.Builder(this)
+            .setTitle("ARION — TELEFON ICHIDAGI TIZIM")
+            .setMessage(summary)
+            .setPositiveButton("O‘QUV MATNINI QO‘SHISH VA O‘QITISH") { _, _ ->
+                showOwnModelTrainingDialog()
+            }
+            .setNeutralButton("BOSHQA AMALLAR") { _, _ ->
+                showLocalModelActions(modelFile)
+            }
+            .setNegativeButton("YOPISH", null)
+            .show()
+    }
+
+    private fun showLocalModelActions(modelFile: File) {
+        val actions = arrayOf(
+            "Model va o‘quv xotirasi holati",
+            "Mahalliy serverni qayta ishga tushirish",
+            "O‘quv matnlarini tozalash"
+        )
+        android.app.AlertDialog.Builder(this)
+            .setTitle("ARION TELEFON MODELI — AMALLAR")
+            .setItems(actions) { _, which ->
                 when (which) {
-                    0 -> showOwnModelTrainingDialog()
-                    1 -> {
+                    0 -> {
                         val s = arionTrainingCorpus.status()
                         val info = "Model: ${if (arionBpeNeuralCore.isReady()) "o‘qitilgan" else "hali o‘qitilmagan"}\n" +
                             "O‘quv hujjatlari: ${s.documents}\nSaqlangan matn: ${s.bytes} bayt\n" +
@@ -1409,8 +1430,11 @@ class MainActivity : Activity() {
                         android.app.AlertDialog.Builder(this).setTitle("ARION HOLATI").setMessage(info)
                             .setPositiveButton("YOPISH", null).show()
                     }
-                    2 -> { startLocalServerService(ArionLocalServerService.ACTION_RESTART); Toast.makeText(this, "Mahalliy server qayta ishga tushirish so‘rovini oldi", Toast.LENGTH_SHORT).show() }
-                    3 -> android.app.AlertDialog.Builder(this)
+                    1 -> {
+                        startLocalServerService(ArionLocalServerService.ACTION_RESTART)
+                        Toast.makeText(this, "Mahalliy serverni qayta ishga tushirish so‘rovi yuborildi", Toast.LENGTH_SHORT).show()
+                    }
+                    2 -> android.app.AlertDialog.Builder(this)
                         .setTitle("O‘QUV MATNLARINI TOZALASH")
                         .setMessage("Saqlangan o‘quv matnlari o‘chiriladi. O‘qitilgan model vaznlari o‘chmaydi.")
                         .setPositiveButton("TOZALASH") { _, _ ->
@@ -1418,7 +1442,9 @@ class MainActivity : Activity() {
                             Toast.makeText(this, "O‘quv matnlari tozalandi", Toast.LENGTH_SHORT).show()
                         }.setNegativeButton("BEKOR", null).show()
                 }
-            }.setNegativeButton("YOPISH", null).show()
+            }
+            .setNegativeButton("YOPISH", null)
+            .show()
     }
 
     private fun showOwnModelTrainingDialog() {
