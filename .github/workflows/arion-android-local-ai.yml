@@ -33,6 +33,9 @@ jobs:
         with:
           gradle-version: "8.9"
 
+      - name: Run local Transformer unit tests
+        run: gradle -p kotlin_arion :app:testDebugUnitTest --no-daemon --stacktrace
+
       - name: Build ARION on-device neural prototype APK
         run: gradle -p kotlin_arion :app:assembleDebug --no-daemon --stacktrace
 
