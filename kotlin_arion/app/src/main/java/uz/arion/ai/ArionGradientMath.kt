@@ -119,7 +119,7 @@ internal object ArionGradientMath {
             probabilities[i] = exp((logits[i] - maxLogit).toDouble()).toFloat()
             denominator += probabilities[i]
         }
-        val targetProbability = (probabilities[targetIndex] / denominator).coerceAtLeast(1e-30f)
+        val targetProbability = (probabilities[targetIndex].toDouble() / denominator).coerceAtLeast(1e-30)
         for (i in probabilities.indices) {
             probabilities[i] = probabilities[i] / denominator.toFloat() - if (i == targetIndex) 1f else 0f
         }
