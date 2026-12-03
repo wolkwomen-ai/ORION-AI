@@ -1607,10 +1607,11 @@ class MainActivity : Activity() {
                 val sources = arionTrainingCorpus.searchRelevant(question, 3, 1600)
                 val ggufAnswer = if (ArionLlamaEngine.isReady()) runCatching {
                     val prompt = buildString {
-                        append("Sen ARION nomli o‘zbek tilidagi yordamchisan. Savolga aniq va tabiiy javob ber. Bilmagan narsangni to‘qima; internetga ulanmagan bo‘lsang, buni ochiq ayt.\n")
-                        if (memory.isNotBlank()) append("Foydalanuvchi xotirasi: ").append(memory).append("\n")
-                        if (sources.isNotBlank()) append("Saqlangan manbalardan kontekst (tekshirilmagan):\n").append(sources).append("\n")
-                        append("Foydalanuvchi savoli: ").append(question).append("\nARION:")
+                        append("<|im_start|>system\nSen ARION nomli o‘zbek tilidagi yordamchisan. Savolga aniq va tabiiy javob ber. Bilmagan narsangni to‘qima; internetga ulanmagan bo‘lsang, buni ochiq ayt.")
+                        if (memory.isNotBlank()) append("\nFoydalanuvchi xotirasi: ").append(memory)
+                        if (sources.isNotBlank()) append("\nSaqlangan manbalardan kontekst (tekshirilmagan):\n").append(sources)
+                        append("<|im_end|>\n<|im_start|>user\n").append(question)
+                        append("<|im_end|>\n<|im_start|>assistant\n")
                     }
                     ArionLlamaEngine.generate(prompt, 256).trim().takeIf { it.isNotBlank() }
                 }.getOrNull() else null
