@@ -1675,7 +1675,7 @@ class MainActivity : Activity() {
         collapsedVoiceView = compact
         page.addView(compact, page.indexOfChild(status) + 1,
             LinearLayout.LayoutParams(-1, dp(72)))
-        status.text = "Madina bilan ovozli suhbat davom etmoqda"
+        status.text = "ARION bilan ovozli suhbat davom etmoqda"
         scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
     }
 
