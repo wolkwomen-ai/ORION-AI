@@ -325,7 +325,13 @@ class ArionTinyTransformer(
         repeat(count) { step ->
             val windowLength = minOf(contextLength + 1, tokenIds.size)
             val maxStart = maxOf(0, tokenIds.size - windowLength)
-            val start = if (maxStart == 0) 0 else (step % (maxStart + 1))
+            // Spread a small number of training windows across the entire corpus instead
+            // of repeatedly learning only from the first few adjacent windows.
+            val start = when {
+                maxStart == 0 -> 0
+                count == 1 -> maxStart / 2
+                else -> ((step.toLong() * maxStart) / (count - 1)).toInt()
+            }
             val window = tokenIds.copyOfRange(start, start + windowLength)
             val inputIds = window.copyOfRange(0, window.lastIndex)
             val targetIds = window.copyOfRange(1, window.size)
