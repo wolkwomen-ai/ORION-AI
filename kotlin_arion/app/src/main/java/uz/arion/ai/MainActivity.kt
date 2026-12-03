@@ -14,7 +14,9 @@ import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
-import android.media.MediaPlayer
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import java.util.Locale
 import java.io.File
 import java.io.FileOutputStream
 import android.view.Gravity
@@ -43,7 +45,8 @@ class MainActivity : Activity() {
     private lateinit var voiceButton: TextView
     private lateinit var plusButton: TextView
     private var recognizer: SpeechRecognizer? = null
-    private var edgePlayer: MediaPlayer? = null
+    private var localTts: TextToSpeech? = null
+    @Volatile private var localTtsReady = false
     private var listening = false
     private var liveMode = false
     private var voicePanel: View? = null
@@ -83,6 +86,7 @@ class MainActivity : Activity() {
             WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         buildScreen()
         arionLocalServer.start()
+        initLocalSpeech()
         addMessage("ARION", "Assalomu alaykum! Men ARIONman. Telefon ichidagi mustaqil server ishga tushirildi.")
     }
 
@@ -1628,61 +1632,58 @@ class MainActivity : Activity() {
             .replace(Regex("""\n{3,}"""), "\n\n")
             .trim()
     }
-    private fun speak(text: String) {
-        status.text = "Madina ovozi tayyorlanmoqda…"
-        thread(name = "arion-madina-tts") {
-            try {
-                val audio = EdgeTtsClient.synthesize(text)
-                val file = File(cacheDir, "arion_madina_once.mp3")
-                FileOutputStream(file).use { it.write(audio) }
-                val player = MediaPlayer()
-                player.setDataSource(file.absolutePath)
-                player.setOnCompletionListener { finished ->
-                    finished.release()
-                    if (edgePlayer === finished) edgePlayer = null
-                    file.delete()
-                    if (liveMode && !waitingForAnswer) {
-                        micButton.text = "🎙"
-                        resumeLiveListening()
-                    }
+    private fun initLocalSpeech() {
+        localTts = TextToSpeech(this) { result ->
+            val engine = localTts
+            if (result == TextToSpeech.SUCCESS && engine != null) {
+                val offlineUzbek = engine.voices?.firstOrNull {
+                    it.locale.language == "uz" && !it.isNetworkConnectionRequired
                 }
-                player.setOnErrorListener { failed, _, _ ->
-                    failed.release()
-                    if (edgePlayer === failed) edgePlayer = null
-                    file.delete()
-                    runOnUiThread {
-                        if (liveMode) {
-                            status.text = "Madina ovozi ishlamadi. Qayta urinib ko‘ring."
-                            if (!waitingForAnswer) resumeLiveListening()
-                        } else {
-                            status.text = "Madina ovozi ishlamadi. Internetni tekshiring."
-                        }
-                    }
-                    true
+                if (offlineUzbek != null) {
+                    engine.voice = offlineUzbek
+                    engine.setSpeechRate(1.0f)
+                    localTtsReady = true
+                } else {
+                    localTtsReady = false
                 }
-                player.prepare()
+            } else {
+                localTtsReady = false
+            }
+        }
+        localTts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {
+                runOnUiThread { status.text = "ARION gapiryapti…" }
+            }
+            override fun onDone(utteranceId: String?) {
                 runOnUiThread {
-                    if (isFinishing) {
-                        player.release()
-                        file.delete()
-                    } else {
-                        edgePlayer?.let { old -> runCatching { old.stop(); old.release() } }
-                        edgePlayer = player
-                        status.text = "Madina gapiryapti…"
-                        player.start()
-                    }
-                }
-            } catch (error: Exception) {
-                val detail = (error.message ?: error.javaClass.simpleName)
-                    .replace(Regex("\\s+"), " ")
-                    .take(150)
-                runOnUiThread {
-                    val message = "Madina ulanish xatosi: $detail"
-                    status.text = message
-                    Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+                    status.text = ""
                     if (liveMode && !waitingForAnswer) resumeLiveListening()
                 }
             }
+            @Deprecated("Deprecated by Android")
+            override fun onError(utteranceId: String?) {
+                onError(utteranceId, TextToSpeech.ERROR)
+            }
+            override fun onError(utteranceId: String?, errorCode: Int) {
+                runOnUiThread {
+                    status.text = "Oflayn o‘zbekcha ovoz paketi ishlamadi."
+                    if (liveMode && !waitingForAnswer) resumeLiveListening()
+                }
+            }
+        })
+    }
+
+    private fun speak(text: String) {
+        val engine = localTts
+        if (engine == null || !localTtsReady) {
+            status.text = "Telefonda oflayn o‘zbekcha ovoz paketi topilmadi. Ovozli javob uchun Android sozlamalaridan oflayn o‘zbekcha TTS ovozini o‘rnating."
+            if (liveMode && !waitingForAnswer) resumeLiveListening()
+            return
+        }
+        val clean = speechFriendlyText(text).take(3500)
+        val result = engine.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "arion-local-${System.currentTimeMillis()}")
+        if (result == TextToSpeech.ERROR) {
+            status.text = "Telefonning oflayn ovoz dvigateli javob bermadi."
         }
     }
 
@@ -1691,8 +1692,9 @@ class MainActivity : Activity() {
         voicePaused = false
         listening = false
         try { recognizer?.cancel() } catch (_: Exception) {}
-        edgePlayer?.runCatching { stop(); release() }
-        edgePlayer = null
+        try { localTts?.stop(); localTts?.shutdown() } catch (_: Exception) {}
+        localTts = null
+        localTtsReady = false
 
         voicePanel?.let { page.removeView(it) }
         voicePanel = null
