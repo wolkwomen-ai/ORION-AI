@@ -69,6 +69,8 @@ Java_uz_arion_ai_ArionLlamaEngine_nativeGenerate(
         static_cast<int32_t>(prompt.size()), tokens.data(), needed, true, true);
     if (token_count < 0) return env->NewStringUTF("Savol tokenlarga ajratilmadi.");
     tokens.resize(static_cast<size_t>(token_count));
+    // Keep a safety margin inside the configured 2048-token context on low-RAM phones.
+    if (tokens.size() > 1800) tokens.erase(tokens.begin(), tokens.end() - 1800);
 
     llama_memory_clear(llama_get_memory(state->context), true);
     llama_batch batch = llama_batch_init(static_cast<int32_t>(tokens.size()), 0, 1);
