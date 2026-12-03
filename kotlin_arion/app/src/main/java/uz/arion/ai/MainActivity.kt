@@ -1622,11 +1622,9 @@ class MainActivity : Activity() {
         micButton.text = "Ⅱ"
         micButton.contentDescription = "Ovozli tinglashni pauza qilish"
         micButton.setOnClickListener {
-            val player = edgePlayer
-            if (player != null && runCatching { player.isPlaying }.getOrDefault(false)) {
-                runCatching { player.stop(); player.release() }
-                edgePlayer = null
-                status.text = "Madina ovozi to'xtatildi"
+            if (localTts?.isSpeaking == true) {
+                localTts?.stop()
+                status.text = "Ovoz to‘xtatildi"
                 voicePaused = false
                 resumeLiveListening()
             } else if (listening) {
@@ -1856,8 +1854,9 @@ class MainActivity : Activity() {
         liveMode = false
         try { arionLocalServer.stop() } catch (_: Exception) {}
         try { recognizer?.destroy() } catch (_: Exception) {}
-        edgePlayer?.runCatching { stop(); release() }
-        edgePlayer = null
+        try { localTts?.stop(); localTts?.shutdown() } catch (_: Exception) {}
+        localTts = null
+        localTtsReady = false
 
         super.onDestroy()
     }
