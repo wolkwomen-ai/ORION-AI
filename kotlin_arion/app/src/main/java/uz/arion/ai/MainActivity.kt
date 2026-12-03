@@ -597,7 +597,7 @@ class MainActivity : Activity() {
         val detail = EditText(this).apply { hint = "Nima qilish kerak?"; minLines = 3; gravity = Gravity.TOP; textSize = 14f }
         val type = Spinner(this).apply {
             adapter = android.widget.ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
-                listOf("Internet tadqiqoti", "Xabar qoralamasi", "Buyurtma loyihasi"))
+                listOf("Mahalliy matn tahlili", "Xabar qoralamasi", "Buyurtma loyihasi"))
         }
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(8), dp(18), dp(4))
@@ -618,7 +618,7 @@ class MainActivity : Activity() {
                     val task = agentCore.submit(info, AgentAction(title = name, details = info, type = actionType))
                     if (task.state == AgentTaskState.READY) {
                         addMessage("Siz", "Agent topshirig‘i: $name")
-                        addMessage("ARION", "Topshiriq avtomatik bajarishga olindi. Internet va AI xizmati tekshirilmoqda…")
+                        addMessage("ARION", "Topshiriq telefon ichidagi ARION modelida bajarilmoqda…")
                         executeAgentTask(task)
                     } else {
                         addMessage("ARION", "Bu amal xavfsizlik sababli tasdiq kutmoqda.")
@@ -627,11 +627,11 @@ class MainActivity : Activity() {
             }.setNegativeButton("BEKOR", null).show()
     }
 
-    // 3.6: read-only research and local drafting now execute instead of merely being stored.
+    // Local-only drafting and analysis run on-device; external research is not claimed.
     // Messages, orders, money transfers, contracts and real trades are never submitted automatically.
     private fun executeAgentTask(task: AgentTask) {
         if (!arionBpeNeuralCore.isReady()) {
-            addMessage("ARION", "Mahalliy agent topshiriqlarini bajarish uchun avval o‘z modelimizni o‘qiting.")
+            addMessage("ARION", "Mahalliy agent topshiriqlarini bajarish uchun avval telefon ichidagi ARION modelini o‘qiting.")
             return
         }
         status.text = "ARION mahalliy topshiriqni bajaryapti…"
