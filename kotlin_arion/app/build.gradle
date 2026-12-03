@@ -22,8 +22,6 @@ android {
         cmake { path file('src/main/cpp/CMakeLists.txt'); version '3.22.1' }
     }
 
-    }
-
     signingConfigs {
         release {
             storeFile file(System.getenv('ARION_STORE_FILE') ?: 'arion-upload.keystore')
