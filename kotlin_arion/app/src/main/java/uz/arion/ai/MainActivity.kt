@@ -752,38 +752,38 @@ class MainActivity : Activity() {
             val products = root.optJSONObject("products")?.optJSONArray("items")
             val ledger = root.optJSONObject("ledger") ?: JSONObject()
             val out = StringBuilder()
-            out.append("ARION — HAQIQIY HISOBOT\\n")
-            out.append("Hisobot vaqti: ${root.optString("generated_at")}\\n")
-            out.append("Agent faol: ${agent.optBoolean("active")}\\n")
-            out.append("Bajarilgan sikllar: ${agent.optInt("cycle_count")}\\n")
-            out.append("Oxirgi sikl: ${agent.optString("last_cycle", "yo‘q")}\\n")
+            out.append("ARION — HAQIQIY HISOBOT\n")
+            out.append("Hisobot vaqti: ${root.optString("generated_at")}\n")
+            out.append("Agent faol: ${agent.optBoolean("active")}\n")
+            out.append("Bajarilgan sikllar: ${agent.optInt("cycle_count")}\n")
+            out.append("Oxirgi sikl: ${agent.optString("last_cycle", "yo‘q")}\n")
             val error = agent.optString("last_error")
-            if (error.isNotBlank()) out.append("Oxirgi xato: ${error.take(350)}\\n")
-            out.append("\\nVAZIFALAR: ${tasks?.length() ?: 0} ta\\n")
+            if (error.isNotBlank()) out.append("Oxirgi xato: ${error.take(350)}\n")
+            out.append("\nVAZIFALAR: ${tasks?.length() ?: 0} ta\n")
             if (tasks != null) for (i in 0 until minOf(tasks.length(), 5)) {
                 val item = tasks.optJSONObject(i) ?: continue
-                out.append("• ${item.optString("title")} — ${item.optString("status")}\\n")
+                out.append("• ${item.optString("title")} — ${item.optString("status")}\n")
             }
-            out.append("\\nMAHSULOTLAR: ${products?.length() ?: 0} ta (qoralama)\\n")
+            out.append("\nMAHSULOTLAR: ${products?.length() ?: 0} ta (qoralama)\n")
             if (products != null) for (i in 0 until minOf(products.length(), 5)) {
                 val item = products.optJSONObject(i) ?: continue
-                out.append("• ${item.optString("title")} — ${item.optString("status")}\\n")
+                out.append("• ${item.optString("title")} — ${item.optString("status")}\n")
             }
-            out.append("\\nQAYD QILINGAN TUSHUMLAR:\\n")
+            out.append("\nQAYD QILINGAN TUSHUMLAR:\n")
             val income = ledger.optJSONArray("recorded_income")
-            if (income == null || income.length() == 0) out.append("Hozircha tushum qayd qilinmagan.\\n")
+            if (income == null || income.length() == 0) out.append("Hozircha tushum qayd qilinmagan.\n")
             else for (i in 0 until income.length()) {
                 val item = income.optJSONObject(i) ?: continue
-                out.append("• ${item.optString("currency")}: ${item.optLong("total_minor") / 100.0} (${item.optInt("entries")} yozuv)\\n")
+                out.append("• ${item.optString("currency")}: ${item.optLong("total_minor") / 100.0} (${item.optInt("entries")} yozuv)\n")
             }
-            out.append("\\nXARAJATLAR:\\n")
+            out.append("\nXARAJATLAR:\n")
             val expenses = ledger.optJSONArray("recorded_expenses")
-            if (expenses == null || expenses.length() == 0) out.append("Hozircha xarajat qayd qilinmagan.\\n")
+            if (expenses == null || expenses.length() == 0) out.append("Hozircha xarajat qayd qilinmagan.\n")
             else for (i in 0 until expenses.length()) {
                 val item = expenses.optJSONObject(i) ?: continue
-                out.append("• ${item.optString("currency")}: ${item.optLong("total_minor") / 100.0} (${item.optInt("entries")} yozuv)\\n")
+                out.append("• ${item.optString("currency")}: ${item.optLong("total_minor") / 100.0} (${item.optInt("entries")} yozuv)\n")
             }
-            out.append("\\nEslatma: qoralama mahsulotlar daromad emas. Bankka tushgan pul faqat alohida tasdiqlanganda haqiqiy tushum hisoblanadi.")
+            out.append("\nEslatma: qoralama mahsulotlar daromad emas. Bankka tushgan pul faqat alohida tasdiqlanganda haqiqiy tushum hisoblanadi.")
             status.text = "Hisobot tayyor"
             addMessage("ARION", out.toString())
         }
@@ -1676,9 +1676,9 @@ class MainActivity : Activity() {
                     if (!target.startsWith("https://") && !target.startsWith("http://")) continue
                     if (target.contains("duckduckgo.com") || !seen.add(target)) continue
                     val snippet = container.selectFirst(".result__snippet, .result-snippet, .result__extras, td")?.text()?.trim().orEmpty()
-                    lines.add("${lines.size + 1}. $title\\n${snippet.take(450)}\\nManba: $target")
+                    lines.add("${lines.size + 1}. $title\n${snippet.take(450)}\nManba: $target")
                 }
-                if (lines.isNotEmpty()) return lines.joinToString("\\n\\n")
+                if (lines.isNotEmpty()) return lines.joinToString("\n\n")
 
                 // Ba'zi DDG sahifalarida natijalar konteyner klassisiz keladi.
                 val looseLinks = document.select("a.result__a, a.result-link")
@@ -1692,10 +1692,10 @@ class MainActivity : Activity() {
                     val target = parsed.getQueryParameter("uddg") ?: absolute
                     if ((target.startsWith("https://") || target.startsWith("http://")) &&
                         !target.contains("duckduckgo.com") && seen.add(target)) {
-                        lines.add("${lines.size + 1}. $title\\nManba: $target")
+                        lines.add("${lines.size + 1}. $title\nManba: $target")
                     }
                 }
-                if (lines.isNotEmpty()) return lines.joinToString("\\n\\n")
+                if (lines.isNotEmpty()) return lines.joinToString("\n\n")
                 failures.add("HTTP 200, lekin sahifada ajratiladigan natija yo‘q")
             } catch (e: Exception) {
                 failures.add(e.localizedMessage ?: e.javaClass.simpleName)
@@ -1822,7 +1822,7 @@ class MainActivity : Activity() {
                     }.onSuccess { file ->
                         runOnUiThread {
                             status.text = "Oflayn model tayyor"
-                            addMessage("ARION", "GGUF modeli telefonga saqlandi va yuklandi.\\nFayl: ${file.name}\\nHajmi: ${file.length() / (1024L * 1024L)} MB")
+                            addMessage("ARION", "GGUF modeli telefonga saqlandi va yuklandi.\nFayl: ${file.name}\nHajmi: ${file.length() / (1024L * 1024L)} MB")
                         }
                     }.onFailure { error ->
                         runOnUiThread {
@@ -2092,28 +2092,28 @@ class MainActivity : Activity() {
             thread(name = "arion-offline-inference") {
                 val answer = try {
                     val memory = getSharedPreferences("arion_memory", Context.MODE_PRIVATE)
-                        .getString("notes", "").orEmpty().take(1200)
+                        .getString("notes", "").orEmpty().take(600)
                     val history = synchronized(chatHistory) {
-                        chatHistory.takeLast(8).map { JSONObject(it.toString()) }
+                        chatHistory.takeLast(4).map { JSONObject(it.toString()) }
                     }
                     val prompt = buildString {
-                        append("<|im_start|>system\\nSen ARION nomli o‘zbek tilidagi yordamchisan. Tabiiy, ravon va grammatik to‘g‘ri o‘zbekcha javob ber. Savolga bevosita javob ber, hisob-kitobni tekshir, keraksiz takrorlama. Bilmagan narsangni to‘qima. Internetga ulanmagan bo‘lsang, yangi ma’lumotni tekshirdim deb aytma.\\n")
-                        if (memory.isNotBlank()) append("Foydalanuvchi xotirasi: ").append(memory).append("\\n")
-                        append("<|im_end|>\\n")
+                        append("<|im_start|>system\nSen ARION nomli o‘zbek tilidagi yordamchisan. Tabiiy, ravon va grammatik to‘g‘ri o‘zbekcha javob ber. Savolga bevosita javob ber, hisob-kitobni tekshir, keraksiz takrorlama. Bilmagan narsangni to‘qima. Internetga ulanmagan bo‘lsang, yangi ma’lumotni tekshirdim deb aytma.\n")
+                        if (memory.isNotBlank()) append("Foydalanuvchi xotirasi: ").append(memory).append("\n")
+                        append("<|im_end|>\n")
                         history.forEach { item ->
                             val role = item.optString("role")
                             val content = item.optString("content")
                             if ((role == "user" || role == "assistant") && content.isNotBlank()) {
-                                append("<|im_start|>").append(role).append("\\n")
-                                    .append(content.take(1000)).append("<|im_end|>\\n")
+                                append("<|im_start|>").append(role).append("\n")
+                                    .append(content.take(300)).append("<|im_end|>\n")
                             }
                         }
-                        append("<|im_start|>user\\n").append(question)
-                            .append("<|im_end|>\\n<|im_start|>assistant\\n")
+                        append("<|im_start|>user\n").append(question)
+                            .append("<|im_end|>\n<|im_start|>assistant\n")
                     }
                     val raw = ArionLlamaEngine.generate(prompt, 128).trim()
                     val body = raw.ifBlank { "Javob yaratilmadi. Savolni qisqaroq yozib qayta urinib ko‘ring." }
-                    "ARION QWEN/GGUF OFLAYN MODELI JAVOBI:\\n$body\\n\\nEslatma: bu javob telefon ichidagi model tomonidan yaratildi; muhim faktlarni tekshiring."
+                    "ARION QWEN/GGUF OFLAYN MODELI JAVOBI:\n$body\n\nEslatma: bu javob telefon ichidagi model tomonidan yaratildi; muhim faktlarni tekshiring."
                 } catch (error: Exception) {
                     "Oflayn model xatosi: ${error.localizedMessage ?: error.javaClass.simpleName}"
                 }
