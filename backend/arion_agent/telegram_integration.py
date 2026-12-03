@@ -94,12 +94,14 @@ def _db() -> sqlite3.Connection:
 
 SUPABASE_URL = "".join(os.getenv("SUPABASE_URL", "").split()).rstrip("/")
 SUPABASE_ANON_KEY = "".join(os.getenv("SUPABASE_ANON_KEY", "").split())
+SUPABASE_PUBLISHABLE_KEY = "".join(os.getenv("SUPABASE_PUBLISHABLE_KEY", "").split())
+SUPABASE_API_KEY = SUPABASE_PUBLISHABLE_KEY or SUPABASE_ANON_KEY
 SUPABASE_APP_KEY = "".join(os.getenv("ARION_SUPABASE_APP_KEY", "").split())
 
 
 def _use_supabase() -> bool:
-    configured = bool(SUPABASE_URL or SUPABASE_ANON_KEY or SUPABASE_APP_KEY)
-    if configured and not all((SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_APP_KEY)):
+    configured = bool(SUPABASE_URL or SUPABASE_API_KEY or SUPABASE_APP_KEY)
+    if configured and not all((SUPABASE_URL, SUPABASE_API_KEY, SUPABASE_APP_KEY)):
         raise HTTPException(503, "Supabase ulanish sozlamalari to‘liq emas")
     return configured
 
@@ -107,8 +109,8 @@ def _use_supabase() -> bool:
 async def _supabase_request(method: str, params: dict[str, str] | None = None,
                             payload: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     headers = {
-        "apikey": SUPABASE_ANON_KEY,
-        "Authorization": f"Bearer {SUPABASE_ANON_KEY}",
+        "apikey": SUPABASE_API_KEY,
+        "Authorization": f"Bearer {SUPABASE_API_KEY}",
         "x-arion-key": SUPABASE_APP_KEY,
         "Accept": "application/json",
     }
