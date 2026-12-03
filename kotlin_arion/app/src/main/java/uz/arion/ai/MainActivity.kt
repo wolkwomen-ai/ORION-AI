@@ -405,9 +405,9 @@ class MainActivity : Activity() {
     private fun toggleAgentMode() {
         agentMode = !agentMode
         val message = if (agentMode) {
-            "Agent rejimi yoqildi. Murakkab topshiriqlar uchun rejim tanlandi."
+            "Mahalliy agent rejimi yoqildi. Bu tugma bulutli agentni ishga tushirmaydi."
         } else {
-            "Agent rejimi o'chirildi."
+            "Mahalliy agent rejimi o'chirildi."
         }
         status.text = message
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
@@ -440,6 +440,7 @@ class MainActivity : Activity() {
         card("☁️  Bulutli mustaqil agent", "Serverga ulanib, ARIONning doimiy tadqiqot agentini boshqarish") { openRemoteAgentSettings() }
         card("▶️  Mustaqil agentni ishga tushirish", "Saqlangan biznes profilingizni serverga yuboradi va birinchi siklni boshlaydi") { startRemoteAgent() }
         card("📡  Bulutli agent holati", "Oxirgi sikl, vazifalar va server holatini ko‘rish") { showRemoteAgentStatus() }
+        card("📊  Kunlik haqiqiy hisobot", "Bajarilgan vazifalar, tayyor mahsulotlar va qayd qilingan pul") { showOwnerReport() }
         card("🕶  Maxfiy biznes profilini sozlash", "Ommaviy brend nomi va ish yo‘nalishini shifrlab saqlash") { openPrivateBusinessProfile() }
         card("＋  Yangi agent topshirig‘i", "Tadqiqot, xabar qoralamasi yoki buyurtma loyihasi") { showAgentTaskDialog() }
         card("📒  Daromad yoki xarajat kiritish", "Summalar telefonda saqlanadi") { showAgentLedgerDialog() }
@@ -583,10 +584,22 @@ class MainActivity : Activity() {
             } else {
                 status.text = "Mustaqil agent ishga tushmoqda…"
                 remoteAgentRequest("/v1/agent/start", "POST", JSONObject()) { started, result ->
-                    status.text = if (started) "Bulutli agent faol" else "Agent ishga tushmadi"
-                    addMessage("ARION", if (started)
-                        "Bulutli agent ishga tushdi. Birinchi tadqiqot sikli bajarildi yoki natija serverdan qaytdi.\n${result.take(2500)}"
-                    else "Agentni ishga tushirishda xato: ${result.take(500)}")
+                    if (!started) {
+                        status.text = "Agent ishga tushmadi"
+                        addMessage("ARION", "Agentni ishga tushirishda xato: ${result.take(500)}")
+                    } else {
+                        val responseJson = runCatching { JSONObject(result) }.getOrElse { JSONObject() }
+                        val cycle = responseJson.optJSONObject("first_cycle") ?: JSONObject()
+                        val cycleStatus = cycle.optString("status", "unknown")
+                        val cycleMessage = when (cycleStatus) {
+                            "completed" -> "Birinchi sikl HAQIQATAN bajarildi. Vazifa va mahsulot server bazasiga yozildi."
+                            "already_running" -> "Agent allaqachon ishlayotgan siklga ega. Yangi natija hali tasdiqlanmadi."
+                            "paused" -> "Server javob berdi, lekin agent pauzada. Sikl bajarilmadi."
+                            else -> "Server agentni faollashtirdi, ammo sikl yakunlangani tasdiqlanmadi."
+                        }
+                        status.text = if (cycleStatus == "completed") "Sikl bajarildi" else "Agent faol — natija kutilmoqda"
+                        addMessage("ARION", "${cycleMessage}\nSikl holati: ${cycleStatus}\nVazifa ID: ${cycle.optString("task_id", "hali yo‘q")}\n\n${result.take(2200)}")
+                    }
                 }
             }
         }
@@ -606,6 +619,57 @@ class MainActivity : Activity() {
             } else {
                 addMessage("ARION", "Server bilan aloqa yo‘q: ${response.take(500)}")
             }
+        }
+    }
+
+    private fun showOwnerReport() {
+        status.text = "ARION hisoboti olinmoqda…"
+        remoteAgentRequest("/v1/report") { ok, response ->
+            if (!ok) {
+                status.text = "Hisobotni olib bo‘lmadi"
+                addMessage("ARION", "Hisobot xatosi: ${response.take(500)}")
+                return@remoteAgentRequest
+            }
+            val root = runCatching { JSONObject(response) }.getOrElse { JSONObject() }
+            val agent = root.optJSONObject("agent") ?: JSONObject()
+            val tasks = root.optJSONObject("tasks")?.optJSONArray("items")
+            val products = root.optJSONObject("products")?.optJSONArray("items")
+            val ledger = root.optJSONObject("ledger") ?: JSONObject()
+            val out = StringBuilder()
+            out.append("ARION — HAQIQIY HISOBOT\\n")
+            out.append("Hisobot vaqti: ${root.optString("generated_at")}\\n")
+            out.append("Agent faol: ${agent.optBoolean("active")}\\n")
+            out.append("Bajarilgan sikllar: ${agent.optInt("cycle_count")}\\n")
+            out.append("Oxirgi sikl: ${agent.optString("last_cycle", "yo‘q")}\\n")
+            val error = agent.optString("last_error")
+            if (error.isNotBlank()) out.append("Oxirgi xato: ${error.take(350)}\\n")
+            out.append("\\nVAZIFALAR: ${tasks?.length() ?: 0} ta\\n")
+            if (tasks != null) for (i in 0 until minOf(tasks.length(), 5)) {
+                val item = tasks.optJSONObject(i) ?: continue
+                out.append("• ${item.optString("title")} — ${item.optString("status")}\\n")
+            }
+            out.append("\\nMAHSULOTLAR: ${products?.length() ?: 0} ta (qoralama)\\n")
+            if (products != null) for (i in 0 until minOf(products.length(), 5)) {
+                val item = products.optJSONObject(i) ?: continue
+                out.append("• ${item.optString("title")} — ${item.optString("status")}\\n")
+            }
+            out.append("\\nQAYD QILINGAN TUSHUMLAR:\\n")
+            val income = ledger.optJSONArray("recorded_income")
+            if (income == null || income.length() == 0) out.append("Hozircha tushum qayd qilinmagan.\\n")
+            else for (i in 0 until income.length()) {
+                val item = income.optJSONObject(i) ?: continue
+                out.append("• ${item.optString("currency")}: ${item.optLong("total_minor") / 100.0} (${item.optInt("entries")} yozuv)\\n")
+            }
+            out.append("\\nXARAJATLAR:\\n")
+            val expenses = ledger.optJSONArray("recorded_expenses")
+            if (expenses == null || expenses.length() == 0) out.append("Hozircha xarajat qayd qilinmagan.\\n")
+            else for (i in 0 until expenses.length()) {
+                val item = expenses.optJSONObject(i) ?: continue
+                out.append("• ${item.optString("currency")}: ${item.optLong("total_minor") / 100.0} (${item.optInt("entries")} yozuv)\\n")
+            }
+            out.append("\\nEslatma: qoralama mahsulotlar daromad emas. Bankka tushgan pul faqat alohida tasdiqlanganda haqiqiy tushum hisoblanadi.")
+            status.text = "Hisobot tayyor"
+            addMessage("ARION", out.toString())
         }
     }
 
