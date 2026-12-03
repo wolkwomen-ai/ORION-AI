@@ -15,9 +15,9 @@ import kotlin.math.sqrt
 /**
  * Compact decoder-only Transformer inference engine for ARION.
  *
- * This first implementation deliberately provides architecture-correct inference and
- * checkpoint integrity only. It is NOT trainable yet: weights are deterministic random
- * initialization until the separate back-propagation trainer is implemented.
+ * The current phone trainer updates only the tied token embedding/output matrix with Adam.
+ * Attention and feed-forward weights remain frozen. This is a partial-training experiment,
+ * not a fully trainable Transformer or a capable general-purpose chat model.
  */
 class ArionTinyTransformer(
     private val modelFile: File,
@@ -51,6 +51,7 @@ class ArionTinyTransformer(
     @Volatile private var loaded = false
     @Volatile private var trainedTokens = 0L
     @Volatile private var optimizerSteps = 0L
+    @Volatile private var checkpointWarning: String? = null
     private val adamM = FloatArray(vocabularySize * D)
     private val adamV = FloatArray(vocabularySize * D)
 
@@ -58,10 +59,17 @@ class ArionTinyTransformer(
         require(vocabularySize in 256..MAX_VOCAB) { "Transformer lug‘ati hajmi noto‘g‘ri." }
         require(contextLength in 8..256) { "Kontekst uzunligi noto‘g‘ri." }
         initialize()
-        if (modelFile.isFile) runCatching { load() }
+        if (modelFile.isFile) {
+            runCatching { load() }.onFailure { error ->
+                // A corrupt or incompatible checkpoint must never leave partially loaded weights.
+                initialize()
+                checkpointWarning = error.message ?: "Checkpointni yuklab bo‘lmadi."
+            }
+        }
     }
 
     @Synchronized fun isReady(): Boolean = loaded
+    @Synchronized fun loadWarning(): String? = checkpointWarning
     @Synchronized fun isTrained(): Boolean = trainedTokens > 0
     @Synchronized fun trainedTokenCount(): Long = trainedTokens
     fun modelDescription(): String =
@@ -89,6 +97,10 @@ class ArionTinyTransformer(
                 FloatArray(D) { 1f }, FloatArray(D)
             ))
         }
+        adamM.fill(0f)
+        adamV.fill(0f)
+        trainedTokens = 0L
+        optimizerSteps = 0L
         loaded = false
     }
 
@@ -282,10 +294,24 @@ class ArionTinyTransformer(
             out.writeLong(trainedTokens); out.writeLong(optimizerSteps)
             out.flush()
         }
-        if (!temp.renameTo(modelFile)) {
+        try {
+            try {
+                java.nio.file.Files.move(
+                    temp.toPath(), modelFile.toPath(),
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                )
+            } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                java.nio.file.Files.move(
+                    temp.toPath(), modelFile.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                )
+            }
+        } catch (error: Exception) {
             temp.delete()
-            error("Transformer checkpointini saqlab bo‘lmadi.")
+            throw IllegalStateException("Transformer checkpointini xavfsiz saqlab bo‘lmadi: ${error.message}", error)
         }
+        checkpointWarning = null
         loaded = true
     }
 
@@ -317,6 +343,7 @@ class ArionTinyTransformer(
             optimizerSteps = input.readLong()
             require(trainedTokens >= 0 && optimizerSteps >= 0) { "O‘qitish hisoblagichlari noto‘g‘ri." }
             require(input.read() == -1) { "Checkpoint oxirida ortiqcha ma’lumot bor." }
+            checkpointWarning = null
             loaded = true
         }
     }
