@@ -1358,10 +1358,13 @@ class MainActivity : Activity() {
         val ownReady = arionNeuralCore.isReady()
         val modelFile = File(filesDir, "arion_neural/arion-phone.arn")
         val corpus = arionTrainingCorpus.status()
+        val tokenizerFile = File(filesDir, "arion_neural/arion-tokenizer.bpe")
+        val tokenizerInfo = runCatching { ArionBpeTokenizer.load(tokenizerFile).vocabularySize }.getOrNull()
         val summary = "ARION modeli: ${if (ownReady) "o‘qitilgan" else "hali o‘qitilmagan"}" +
             "\nModel fayli: ${if (modelFile.isFile) "saqlangan" else "yo‘q"}" +
             "\nO‘quv hujjatlari: ${corpus.documents}" +
             "\nO‘quv xotirasi: ${corpus.bytes} / ${corpus.maxBytes} bayt" +
+            "\nBPE lug‘ati: ${tokenizerInfo?.let { "$it token" } ?: "hali yaratilmagan"}" +
             "\nMahalliy server: ${if (isLocalServerServiceRunning()) "ishlayapti" else "to‘xtagan"}" +
             "\nManzil: http://127.0.0.1:18765" +
             "\n\nBu hali kichik tajriba RNN modeli; to‘liq suhbat modeli emas. O‘quv matnlari telefonning shaxsiy xotirasida qoladi."
@@ -1426,7 +1429,18 @@ class MainActivity : Activity() {
                 thread(name = "arion-own-training") {
                     val result = runCatching {
                         val trainText = arionTrainingCorpus.readTailUtf8(64 * 1024)
-                        arionNeuralCore.train(trainText, 1)
+                        // BPE lug‘ati korpusdan o‘rganiladi va telefonda saqlanadi.
+                        // RNN hozircha byte-level; BPE keyingi model yadrosiga tayyorlanmoqda.
+                        val tokenizerPath = File(filesDir, "arion_neural/arion-tokenizer.bpe")
+                        val tokenizerResult = if (trainText.toByteArray(Charsets.UTF_8).size >= 512) {
+                            runCatching {
+                                ArionBpeTokenizer.train(trainText, 1024).save(tokenizerPath)
+                                "BPE lug‘ati saqlandi."
+                            }.getOrElse { "BPE yaratilmadi: ${it.message}" }
+                        } else {
+                            "BPE uchun 512 baytdan kam o‘quv matni."
+                        }
+                        arionNeuralCore.train(trainText, 1) + "\n" + tokenizerResult
                     }
                     runOnUiThread {
                         status.text = ""
