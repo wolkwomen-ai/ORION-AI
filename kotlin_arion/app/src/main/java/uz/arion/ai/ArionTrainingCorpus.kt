@@ -48,6 +48,53 @@ class ArionTrainingCorpus(
         return status()
     }
 
+    /** Returns the most relevant saved passages for local, grounded answers. */
+    @Synchronized
+    fun searchRelevant(query: String, limit: Int = 3, maxChars: Int = 1600): String {
+        val stopWords = setOf(
+            "bilan", "uchun", "qanday", "nima", "qayer", "qachon", "nega",
+            "men", "sen", "siz", "biz", "ular", "bu", "shu", "o‘sha",
+            "ham", "esa", "yoki", "emas", "bor", "yo‘q", "kerak", "mumkin",
+            "the", "and", "for", "with", "that", "this", "from"
+        )
+        val wordPattern = Regex("[\p{L}\p{N}]{3,}")
+        val terms = wordPattern.findAll(query.lowercase(java.util.Locale.ROOT))
+            .map { it.value }.filter { it !in stopWords }.toSet()
+        if (terms.isEmpty() || !corpusFile.isFile) return ""
+
+        val chunks = ArrayList<String>()
+        readAll().split(Regex("\n\s*\n")).forEach { paragraph ->
+            var start = 0
+            while (start < paragraph.length) {
+                val targetEnd = (start + 850).coerceAtMost(paragraph.length)
+                var end = targetEnd
+                if (targetEnd < paragraph.length) {
+                    val boundary = paragraph.lastIndexOf(' ', targetEnd)
+                    if (boundary > start + 350) end = boundary
+                }
+                val part = paragraph.substring(start, end).trim()
+                if (part.isNotBlank()) chunks.add(part)
+                start = if (end <= start) targetEnd else end
+            }
+        }
+
+        val ranked = chunks.mapIndexedNotNull { index, chunk ->
+            val words = wordPattern.findAll(chunk.lowercase(java.util.Locale.ROOT))
+                .map { it.value }.toSet()
+            val score = terms.count { it in words }
+            if (score == 0) null else Triple(score, index, chunk)
+        }.sortedWith(compareByDescending<Triple<Int, Int, String>> { it.first }.thenBy { it.second })
+
+        if (ranked.isEmpty()) return ""
+        return buildString {
+            for ((_, _, chunk) in ranked.take(limit.coerceIn(1, 5))) {
+                val remaining = maxChars - length
+                if (remaining <= 0) break
+                append("• ").append(chunk.take(remaining)).append("\n")
+            }
+        }.trim()
+    }
+
     @Synchronized
     fun readAll(): String {
         if (!corpusFile.isFile) return ""
