@@ -1,50 +1,63 @@
 # ARION 5.0 — telefon ichidagi mustaqil tizim
 
 ## O'zgarmas maqsad
-ARIONning AI modeli, inference mexanizmi, xotirasi, vazifalar boshqaruvi va lokal serveri Samsung Galaxy A17 telefonining o'zida ishlaydi. Asosiy AI suhbat Groq, OpenRouter, OpenAI, Gemini, Render, Termux, Pydroid yoki boshqa tashqi AI/serverga so'rov yubormaydi.
+ARIONning asosiy AI inference, o'quv korpusi, model fayllari, xotira/retrieval va lokal HTTP serveri Android telefonning o'zida ishlaydi. Asosiy chat Groq, OpenRouter, OpenAI, Gemini, Render yoki boshqa tashqi AI inference xizmatiga so'rov yubormaydi.
 
-Mavjud ARION 4.0.2 va uning release tarmog'i o'zgartirilmaydi. Ish faqat `arion-independent-5.0` branchida davom etadi. Android applicationId `uz.arion.ai` saqlanadi.
+Mavjud ARION 4.0.2 saqlanadi. Ish faqat `arion-independent-5.0` branchida olib boriladi. Android applicationId `uz.arion.ai`. Debug build alohida `.lab` applicationId bilan yonma-yon o'rnatilishi mumkin; release esa faqat mos imzolash kaliti va yuqoriroq versionCode bilan eski ilovani yangilashi mumkin.
 
-## Hozirgi amaliy qurilma
-- Samsung Galaxy A17, Android 16, ARM64, 6 GB RAM.
-- Model fayli app-private `filesDir/arion_neural/arion-phone.arn` ichida.
-- O'z modeli: Kotlin tilida yozilgan byte-level tokenizer + kichik Elman RNN.
-- Parametrlar: 256 byte token, 24 hidden unit; o'qitish 8 KB matn bilan cheklangan.
-- O'qitish va inference telefonning CPU'sida bajariladi.
-- Lokal HTTP server faqat `127.0.0.1:18765` ga bind qiladi; LAN yoki internet interfeysida tinglamaydi.
-- Server endpointlari: `GET /health`, `GET /model/status`.
-- Chat yo'li o'z modelga yo'naltirilgan; cloud AI fallback olib tashlangan.
+## Qurilma va real cheklov
+- Sinov maqsadidagi qurilma: Samsung Galaxy A17, Android 16, ARM64, 6 GB RAM.
+- Telefon kichik modelni ishga tushirish va cheklangan tajribalar uchun mos; ChatGPT darajasidagi katta modelni noldan o'qitish uchun yetarli emas.
+- Android foreground service ham OS tomonidan to'xtatilishi mumkin. `START_STICKY` uzluksiz ishlash kafolati emas.
+- Offline o'zbekcha nutqni tanish va TTS qurilmada tegishli til paketi mavjudligiga bog'liq.
 
-## Haqiqat va cheklovlar
-Bu birinchi ishlaydigan o'zimiz yozgan neyron tarmoq prototipi, lekin hozircha ChatGPT darajasidagi suhbat modeli emas. Byte-level RNN kichik matndan keyingi belgilarni taxmin qilishni o'rganadi. Kichik o'quv matni bilan mantiqiy savollarga to'g'ri javob bera olishi kutilmaydi. O'zbek tilida sifatli katta model uchun katta va huquqiy foydalanishga ruxsatli korpus, ko'p parametrli arxitektura, uzoq o'qitish va hisoblash quvvati kerak.
+## Hozirgi model zanjiri
+1. `ArionBpeTokenizer.kt`: deterministik byte-level BPE; boshlang'ich token ID 0..255, o'rganilgan merge tokenlari keyingi IDlardan; lug'at limiti 4096. Tokenizer faylga saqlanadi.
+2. `ArionBpeNeuralCore.kt`: Kotlin tilida yozilgan kichik Elman RNN, hidden size 24 va sequence length 16. BPTT bilan cheklangan o'qitish va token generatsiyasi bor. Checkpoint `ARNBPE1` formatida tokenizer SHA-256 qiymatiga bog'langan; tokenizer o'zgarsa mos kelmaydigan checkpoint rad etiladi.
+3. Model fayllari: `filesDir/arion_neural/arion-phone-bpe.arn` va `filesDir/arion_neural/arion-tokenizer.bpe`.
+4. Hozirgi model ChatGPT darajasidagi suhbat modeli emas. U juda kichik tajribaviy til modeli; uzun, mantiqiy va faktik javoblar sifati past bo'lishi mumkin.
 
-6 GB RAMli telefon kichik modelni ishga tushirish, tajriba va cheklangan o'qitish uchun ishlatiladi. Katta modelni noldan o'qitish uchun uning hisoblash quvvati yetarli emas. Bu cheklovni yashirmaslik kerak.
+## O'quv korpusi va qidiruv
+- `ArionTrainingCorpus.kt` matnlarni ilovaning maxfiy katalogida saqlaydi, SHA-256 orqali aynan takrorlangan matnlarni to'sadi va jami hajmni 2 MiB bilan cheklaydi.
+- TXT import Android Storage Access Framework orqali bajariladi; fayl matni korpusga qo'shiladi, importning o'zi modelni o'qitmaydi.
+- `searchRelevant()` BM25 lexical ranking ishlatadi: so'z chastotasi, hujjat chastotasi va passage uzunligini hisobga oladi; 850 belgilik bo'laklarni reytinglaydi va eng mos bo'laklarni qaytaradi.
+- BM25 kalit so'zlarga asoslangan qidiruvdir, semantik embedding yoki haqiqiy tushunish emas. Qidiruv topgan manba parchalarini javob bilan birga ko'rsatish foydalanuvchiga javob nimaga tayanganini ko'rishga yordam beradi.
+- Korpus limiti, bo'laklash va qidiruv hali yirik bilim bazasi uchun mo'ljallanmagan.
 
-## Modullar
-1. **ArionNeuralCore** — byte tokenizer, RNN forward pass, backpropagation through time, sampling va o'zining `.arn` model fayl formati.
-2. **ArionLocalHttpServer** — loopback-only mini HTTP server; health va model holati.
-3. **ArionMemory** — hozirgi ilovadagi mahalliy xotira; keyingi bosqichda yagona lokal SQLite bazaga ko'chirish.
-4. **ARION Android UI** — modelni o'qitish, holatni ko'rish va chat.
-5. **Internet moduli** — keyinchalik alohida va ixtiyoriy; asosiy AI inference undan mustaqil bo'ladi.
+## Lokal server
+- `ArionLocalHttpServer.kt` faqat `127.0.0.1:18765` ga bind qiladi.
+- Endpointlar: `GET /health`, `GET /model/status`, `POST /generate`.
+- `POST /generate` JSON prompt va token limiti oladi; model tayyor bo'lmasa 503 qaytaradi.
+- `ArionLocalServerService.kt` foreground service orqali serverni boshlaydi. Bu Android OS tomonidan majburan to'xtatilmaslik kafolati emas.
+- Loopback server LAN yoki internetdan ochiq emas.
 
-## Xavfsizlik
-- Model matni va og'irliklari internetga yuborilmaydi.
-- Server faqat 127.0.0.1 da ishlaydi.
-- Internetdagi nashr, tashqi xabar, pul o'tkazish yoki boshqa qaytarib bo'lmaydigan amal uchun alohida tasdiq kerak.
-- Model o'qitish uchun faqat foydalanuvchi foydalanishga haqli bo'lgan matn ishlatilishi kerak.
+## Chat va nutq
+- Chat yo'li mahalliy BPE/RNN modelidan foydalanadi; cloud AI fallback yo'q.
+- Lokal TTS Android qurilmada o'rnatilgan ovoz xizmatiga bog'liq. O'zbekcha offline ovoz barcha qurilmalarda kafolatlanmaydi.
+- Nutqni tanish Android SpeechRecognizer provayderiga bog'liq; offline so'rov parametri provayderda offline model borligini kafolatlamaydi.
+
+## Xavfsizlik va moliyaviy amallar
+- Model, korpus va xotira ilovaning private storage katalogida saqlanadi.
+- Tashqi internet tadqiqoti hozircha to'liq ulanmagan; ilova internetdagi ma'lumotni tekshirdim deb da'vo qilmasligi kerak.
+- Mahsulot g'oyasi yoki matn loyihasi avtomatik ravishda sotuv, daromad yoki to'lov degani emas.
+- Nashr qilish, mijozga xabar yuborish, pul o'tkazish yoki boshqa qaytarib bo'lmaydigan tashqi amal alohida foydalanuvchi tasdig'ini talab qiladi.
 
 ## Amalga oshirish holati
 - [x] Alohida `arion-independent-5.0` branch.
-- [x] O'zimiz yozgan kichik RNN va byte tokenizer.
-- [x] Telefonda modelni o'qitish va `.arn` formatida saqlash.
-- [x] Chatni cloud AI fallback'siz o'z modelga yo'naltirish.
-- [x] Loopback-only lokal HTTP server.
-- [x] Build konfiguratsiyasidan llama.cpp/NDK inference bog'liqligini olib tashlash.
-- [ ] CI build natijasini tekshirish.
-- [ ] Galaxy A17 fizik qurilmada o'rnatish va crash sinovi.
+- [x] BPE tokenizer va kichik o'zimiz yozgan Elman RNN.
+- [x] Telefonda cheklangan model o'qitish va checkpoint saqlash.
+- [x] Cloud AI fallback'siz mahalliy chat yo'li.
+- [x] 2 MiB gacha deduplikatsiyalangan mahalliy o'quv korpusi va TXT import.
+- [x] BM25 asosidagi kalit-so'zli passage retrieval.
+- [x] Loopback-only lokal HTTP server va foreground service.
+- [x] Kotlin Android debug build CI muvaffaqiyatli.
+- [x] Kotlin Android signed release build CI muvaffaqiyatli.
+- [ ] Signed APK artefaktini qurilmaga o'rnatishdan oldin applicationId, versionCode va eski 4.0.2 signing certificate mosligini tekshirish.
+- [ ] Galaxy A17 fizik qurilmada o'rnatish, crash va ishlash sinovi.
 - [ ] O'qitish tezligi, RAM, qizish, batareya va javob sifati benchmarki.
-- [ ] Mahalliy SQLite/Room xotira va serverni alohida Android Service qilish.
-- [ ] Kattaroq tokenizer/model arxitekturasi va sifatli o'zbekcha dataset.
-- [ ] 4.0.2 ustiga yangilashdan oldin signing key mosligini tekshirish.
+- [ ] Kattaroq tokenizer/model arxitekturasi va sifatli, foydalanishga ruxsatli o'zbekcha dataset.
+- [ ] BM25 o'rniga baholangan semantik retrieval yoki aniq manba ko'rsatadigan javob ekstraksiyasi.
+- [ ] Mahalliy SQLite/Room yagona xotira ombori va xizmat hayotiyligi yaxshilanishi.
 
-Hech qaysi qurilma testi o'tmaguncha tizimni yakuniy yoki tayyor deb e'lon qilmang.
+## Release mezoni
+CI build muvaffaqiyati APK telefonning o'zida ishlashini isbotlamaydi. Qurilma testi, imzo sertifikati mosligi va versiya tekshiruvi o'tmaguncha ARION 5.0 ni tayyor deb e'lon qilmang va foydalanuvchiga 4.0.2 ni o'chirishni aytmang.
