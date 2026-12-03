@@ -73,16 +73,26 @@ Java_uz_arion_ai_ArionLlamaEngine_nativeGenerate(
     if (tokens.size() > 1800) tokens.erase(tokens.begin(), tokens.end() - 1800);
 
     llama_memory_clear(llama_get_memory(state->context), true);
-    llama_batch batch = llama_batch_init(static_cast<int32_t>(tokens.size()), 0, 1);
-    for (int32_t i = 0; i < static_cast<int32_t>(tokens.size()); ++i) {
-        batch.token[i] = tokens[static_cast<size_t>(i)];
-        batch.pos[i] = i;
-        batch.n_seq_id[i] = 1;
-        batch.seq_id[i][0] = 0;
-        batch.logits[i] = (i == static_cast<int32_t>(tokens.size()) - 1);
+    // Decode long prompts in <=512-token batches to respect n_batch on mobile.
+    llama_batch batch = llama_batch_init(512, 0, 1);
+    bool prompt_ok = true;
+    for (int32_t offset = 0; offset < static_cast<int32_t>(tokens.size()); offset += 512) {
+        const int32_t count = std::min(512, static_cast<int32_t>(tokens.size()) - offset);
+        for (int32_t i = 0; i < count; ++i) {
+            const int32_t position = offset + i;
+            batch.token[i] = tokens[static_cast<size_t>(position)];
+            batch.pos[i] = position;
+            batch.n_seq_id[i] = 1;
+            batch.seq_id[i][0] = 0;
+            batch.logits[i] = (position == static_cast<int32_t>(tokens.size()) - 1);
+        }
+        batch.n_tokens = count;
+        if (llama_decode(state->context, batch) != 0) {
+            prompt_ok = false;
+            break;
+        }
     }
-    batch.n_tokens = static_cast<int32_t>(tokens.size());
-    if (llama_decode(state->context, batch) != 0) {
+    if (!prompt_ok) {
         llama_batch_free(batch);
         return env->NewStringUTF("Model savolni qayta ishlay olmadi.");
     }
