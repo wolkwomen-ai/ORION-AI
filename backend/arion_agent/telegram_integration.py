@@ -92,6 +92,148 @@ def _db() -> sqlite3.Connection:
     return conn
 
 
+SUPABASE_URL = "".join(os.getenv("SUPABASE_URL", "").split()).rstrip("/")
+SUPABASE_ANON_KEY = "".join(os.getenv("SUPABASE_ANON_KEY", "").split())
+SUPABASE_APP_KEY = "".join(os.getenv("ARION_SUPABASE_APP_KEY", "").split())
+
+
+def _use_supabase() -> bool:
+    configured = bool(SUPABASE_URL or SUPABASE_ANON_KEY or SUPABASE_APP_KEY)
+    if configured and not all((SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_APP_KEY)):
+        raise HTTPException(503, "Supabase ulanish sozlamalari to‘liq emas")
+    return configured
+
+
+async def _supabase_request(method: str, params: dict[str, str] | None = None,
+                            payload: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    headers = {
+        "apikey": SUPABASE_ANON_KEY,
+        "Authorization": f"Bearer {SUPABASE_ANON_KEY}",
+        "x-arion-key": SUPABASE_APP_KEY,
+        "Accept": "application/json",
+    }
+    if method in ("POST", "PATCH"):
+        headers["Prefer"] = "return=representation"
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            response = await client.request(
+                method, f"{SUPABASE_URL}/rest/v1/arion_orders",
+                params=params, json=payload, headers=headers,
+            )
+            response.raise_for_status()
+            return response.json() if response.content else []
+    except httpx.HTTPError as exc:
+        status = exc.response.status_code if getattr(exc, "response", None) is not None else "unknown"
+        logger.error("Supabase order request failed; status=%s type=%s", status, type(exc).__name__)
+        raise HTTPException(503, "ARION buyurtmalar bazasiga ulana olmadi") from None
+
+
+async def _orders_list() -> list[dict[str, Any]]:
+    if _use_supabase():
+        rows = await _supabase_request("GET", {
+            "select": "id,customer_name,order_text,status,created_at",
+            "order": "id.desc", "limit": "10",
+        })
+        return [{
+            "id": row["id"], "full_name": row.get("customer_name") or "",
+            "message": row["order_text"], "status": row["status"],
+            "created_at": row["created_at"],
+        } for row in rows]
+    conn = _db()
+    try:
+        return [dict(row) for row in conn.execute(
+            "SELECT id, full_name, message, status, created_at FROM telegram_orders ORDER BY id DESC LIMIT 10"
+        ).fetchall()]
+    finally:
+        conn.close()
+
+
+async def _orders_customer(order_id: int) -> dict[str, Any] | None:
+    if _use_supabase():
+        rows = await _supabase_request("GET", {
+            "select": "telegram_user_id", "id": f"eq.{order_id}", "limit": "1",
+        })
+        return rows[0] if rows else None
+    conn = _db()
+    try:
+        row = conn.execute(
+            "SELECT telegram_user_id FROM telegram_orders WHERE id = ?", (order_id,)
+        ).fetchone()
+        return dict(row) if row else None
+    finally:
+        conn.close()
+
+
+async def _orders_reply(order_id: int, reply_text: str) -> bool:
+    now = datetime.now(timezone.utc).isoformat()
+    if _use_supabase():
+        rows = await _supabase_request("PATCH", {"id": f"eq.{order_id}"}, {
+            "status": "replied", "operator_reply": reply_text[:3500], "replied_at": now,
+        })
+        return bool(rows)
+    conn = _db()
+    try:
+        cur = conn.execute(
+            "UPDATE telegram_orders SET status='replied', operator_reply=?, replied_at=? WHERE id=?",
+            (reply_text[:3500], now, order_id),
+        )
+        conn.commit()
+        return cur.rowcount > 0
+    finally:
+        conn.close()
+
+
+async def _orders_done(order_id: int) -> bool:
+    now = datetime.now(timezone.utc).isoformat()
+    if _use_supabase():
+        rows = await _supabase_request("PATCH", {"id": f"eq.{order_id}"}, {
+            "status": "completed", "completed_at": now,
+        })
+        return bool(rows)
+    conn = _db()
+    try:
+        cur = conn.execute(
+            "UPDATE telegram_orders SET status='completed', completed_at=? WHERE id=?",
+            (now, order_id),
+        )
+        conn.commit()
+        return cur.rowcount > 0
+    finally:
+        conn.close()
+
+
+async def _orders_insert(user: dict[str, Any], chat_id: int, message_text: str) -> int:
+    customer_name = " ".join(
+        x for x in [user.get("first_name"), user.get("last_name")] if x
+    )[:160]
+    username = str(user.get("username", ""))[:100]
+    telegram_user_id = int(user.get("id") or chat_id)
+    if _use_supabase():
+        rows = await _supabase_request("POST", {"select": "id"}, {
+            "telegram_user_id": telegram_user_id,
+            "telegram_username": username or None,
+            "customer_name": customer_name,
+            "order_text": message_text[:4000],
+            "status": "new",
+        })
+        if not rows:
+            raise HTTPException(503, "Buyurtma bazaga yozilgani tasdiqlanmadi")
+        return int(rows[0]["id"])
+    conn = _db()
+    try:
+        cur = conn.execute(
+            """INSERT INTO telegram_orders
+               (telegram_user_id, username, full_name, message, created_at)
+               VALUES(?,?,?,?,?)""",
+            (str(telegram_user_id), username, customer_name, message_text[:4000],
+             datetime.now(timezone.utc).isoformat()),
+        )
+        conn.commit()
+        return int(cur.lastrowid)
+    finally:
+        conn.close()
+
+
 async def _telegram(method: str, payload: dict[str, Any]) -> dict[str, Any]:
     if not BOT_TOKEN:
         raise HTTPException(503, "Telegram bot tokeni Render’da sozlanmagan")
@@ -215,13 +357,7 @@ async def telegram_webhook(request: Request):
     # answer, or close customer orders.
     if OPERATOR_CHAT_ID and str(chat_id) == OPERATOR_CHAT_ID:
         if command == "/orders":
-            conn = _db()
-            try:
-                rows = conn.execute(
-                    "SELECT id, full_name, message, status, created_at FROM telegram_orders ORDER BY id DESC LIMIT 10"
-                ).fetchall()
-            finally:
-                conn.close()
+            rows = await _orders_list()
             if not rows:
                 await _send(chat_id, "📭 Hozircha buyurtmalar yo‘q.")
             else:
@@ -246,13 +382,7 @@ async def telegram_webhook(request: Request):
             if not reply_text:
                 await _send(chat_id, "Javob matni bo‘sh bo‘lmasin.")
                 return {"ok": True}
-            conn = _db()
-            try:
-                order = conn.execute(
-                    "SELECT telegram_user_id FROM telegram_orders WHERE id = ?", (order_id,)
-                ).fetchone()
-            finally:
-                conn.close()
+            order = await _orders_customer(order_id)
             if not order:
                 await _send(chat_id, f"#{order_id} buyurtma topilmadi.")
                 return {"ok": True}
@@ -262,15 +392,7 @@ async def telegram_webhook(request: Request):
             except (ValueError, HTTPException):
                 await _send(chat_id, "❌ Mijozga xabar yuborilmadi. Telegram ID yoki bot ruxsatini tekshiring.")
                 return {"ok": True}
-            conn = _db()
-            try:
-                conn.execute(
-                    "UPDATE telegram_orders SET status='replied', operator_reply=?, replied_at=? WHERE id=?",
-                    (reply_text[:3500], datetime.now(timezone.utc).isoformat(), order_id),
-                )
-                conn.commit()
-            finally:
-                conn.close()
+            await _orders_reply(order_id, reply_text)
             await _send(chat_id, f"✅ Javob #{order_id} buyurtma mijoziga yuborildi.")
             return {"ok": True}
         elif command == "/done":
@@ -279,16 +401,7 @@ async def telegram_webhook(request: Request):
                 await _send(chat_id, "Foydalanish: <code>/done 1</code>")
                 return {"ok": True}
             order_id = int(parts[1])
-            conn = _db()
-            try:
-                cur = conn.execute(
-                    "UPDATE telegram_orders SET status='completed', completed_at=? WHERE id=?",
-                    (datetime.now(timezone.utc).isoformat(), order_id),
-                )
-                conn.commit()
-                found = cur.rowcount > 0
-            finally:
-                conn.close()
+            found = await _orders_done(order_id)
             await _send(chat_id, f"✅ #{order_id} buyurtma yakunlandi." if found else f"#{order_id} buyurtma topilmadi.")
             return {"ok": True}
         elif command in ("/start", "/help"):
@@ -326,24 +439,7 @@ async def telegram_webhook(request: Request):
         await _send(chat_id, "Bu buyruq topilmadi. /help ni bosing.")
     else:
         # Treat a normal private message as an order/request and persist it.
-        conn = _db()
-        try:
-            cur = conn.execute(
-                """INSERT INTO telegram_orders
-                   (telegram_user_id, username, full_name, message, created_at)
-                   VALUES(?,?,?,?,?)""",
-                (
-                    str(user.get("id", "")),
-                    str(user.get("username", ""))[:100],
-                    " ".join(x for x in [user.get("first_name"), user.get("last_name")] if x)[:160],
-                    text[:4000],
-                    datetime.now(timezone.utc).isoformat(),
-                ),
-            )
-            order_id = cur.lastrowid
-            conn.commit()
-        finally:
-            conn.close()
+        order_id = await _orders_insert(user, int(chat_id), text)
         if OPERATOR_CHAT_ID:
             try:
                 operator_id = int(OPERATOR_CHAT_ID)
