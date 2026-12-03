@@ -1386,6 +1386,13 @@ class MainActivity : Activity() {
             "\nO‘quv hujjatlari: ${corpus.documents}" +
             "\nO‘quv xotirasi: ${corpus.bytes} / ${corpus.maxBytes} bayt" +
             "\nBPE lug‘ati: ${tokenizerInfo?.let { "$it token" } ?: "hali yaratilmagan"}" +
+            "\nTransformer: " + runCatching {
+                val tf = File(filesDir, "arion_neural/arion-transformer.arn")
+                val tok = ArionBpeTokenizer.load(tokenizerFile)
+                val model = ArionTinyTransformer(tf, tokenizerFile, tok.vocabularySize, 64)
+                if (model.isTrained()) "qisman o‘qitilgan (${model.trainedTokenCount()} token)"
+                else "hali o‘qitilmagan"
+            }.getOrDefault("hali tayyorlanmagan") +
             "\nMahalliy server: ${if (isLocalServerServiceRunning()) "ishlayapti" else "to‘xtagan"}" +
             "\nManzil: http://127.0.0.1:18765" +
             "\n\nBu hali kichik tajriba RNN modeli; to‘liq suhbat modeli emas. O‘quv matnlari telefonning shaxsiy xotirasida qoladi."
@@ -1470,7 +1477,19 @@ class MainActivity : Activity() {
                         if (!tokenizerPath.isFile) {
                             ArionBpeTokenizer.train(trainText.take(4000), 384).save(tokenizerPath)
                         }
-                        arionBpeNeuralCore.train(trainText.take(12000), 1)
+                        val rnnResult = arionBpeNeuralCore.train(trainText.take(12000), 1)
+                        val tokenizer = ArionBpeTokenizer.load(tokenizerPath)
+                        val transformerFile = File(filesDir, "arion_neural/arion-transformer.arn")
+                        val transformer = ArionTinyTransformer(
+                            transformerFile, tokenizerPath, tokenizer.vocabularySize, 64
+                        )
+                        val tokenIds = tokenizer.encode(trainText.take(12000)).take(4096).toIntArray()
+                        require(tokenIds.size >= 3) { "Transformer uchun tokenlar yetarli emas." }
+                        val transformerReport = transformer.trainEmbeddingHead(tokenIds, 80, 0.003f)
+                        transformer.save()
+                        "$rnnResult\\nTransformer qisman o‘qitildi: ${transformerReport.steps} qadam, " +
+                            "o‘rtacha loss ${"%.4f".format(java.util.Locale.US, transformerReport.averageLoss)}. " +
+                            "Attention va FFN qatlamlari hozircha muzlatilgan."
                     }
                     runOnUiThread {
                         status.text = ""
