@@ -45,7 +45,7 @@ class ArionLocalServerService : Service() {
 
         startForeground(NOTIFICATION_ID, buildNotification())
         if (localServer == null) {
-            val core = ArionNeuralCore(File(filesDir, "arion_neural/arion-phone.arn"))
+            val core = ArionBpeNeuralCore(File(filesDir, "arion_neural/arion-phone-bpe.arn"), File(filesDir, "arion_neural/arion-tokenizer.bpe"))
             val server = ArionLocalHttpServer(core)
             localServer = server
             server.start()
