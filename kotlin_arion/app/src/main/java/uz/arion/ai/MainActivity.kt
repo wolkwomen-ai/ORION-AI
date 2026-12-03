@@ -1485,7 +1485,7 @@ class MainActivity : Activity() {
                         )
                         val tokenIds = tokenizer.encode(trainText.take(12000)).take(4096).toIntArray()
                         require(tokenIds.size >= 3) { "Transformer uchun tokenlar yetarli emas." }
-                        val transformerReport = transformer.trainEmbeddingHead(tokenIds, 80, 0.003f)
+                        val transformerReport = transformer.trainOutputHead(tokenIds, 80, 0.003f)
                         transformer.save()
                         "$rnnResult\nTransformer qisman o‘qitildi: ${transformerReport.steps} qadam, " +
                             "o‘rtacha loss ${"%.4f".format(java.util.Locale.US, transformerReport.averageLoss)}. " +
