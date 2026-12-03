@@ -1499,10 +1499,13 @@ class MainActivity : Activity() {
             val answer = runCatching {
                 val memory = getSharedPreferences("arion_memory", Context.MODE_PRIVATE)
                     .getString("notes", "").orEmpty().take(1000)
+                val sources = arionTrainingCorpus.searchRelevant(question, 3, 1600)
                 val prompt = buildString {
-                    append("O‘zbek tilida yoz.\n")
-                    if (memory.isNotBlank()) append("Xotira: ").append(memory).append("\n")
-                    append("Suhbat: ").append(question).append("\nARION:")
+                    append("O‘zbek tilida yoz. Faqat berilgan dalillardan foydalan. Ma’lumot yetarli bo‘lmasa, bilmasligingni ayt.\n")
+                    if (memory.isNotBlank()) append("Foydalanuvchi xotirasi: ").append(memory).append("\n")
+                    if (sources.isNotBlank()) append("ARIONNING SAQLANGAN MANBALARIDAN MOS PARCHALAR:\n").append(sources).append("\n")
+                    else append("Saqlangan o‘quv matnlaridan mos parcha topilmadi. Umumiy taxminni fakt deb ko‘rsatma.\n")
+                    append("Savol: ").append(question).append("\nARION JAVOBI:")
                 }
                 arionBpeNeuralCore.generate(prompt, 240).ifBlank { "Model hozircha javob yarata olmadi." }
             }.getOrElse { "ARION o‘z modeli xabari: ${it.message ?: "noma’lum xato"}" }
