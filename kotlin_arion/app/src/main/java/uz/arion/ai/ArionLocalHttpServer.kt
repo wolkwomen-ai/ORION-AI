@@ -12,7 +12,7 @@ import kotlin.concurrent.thread
  * Tiny loopback-only HTTP endpoint owned by ARION.
  * It binds exclusively to 127.0.0.1 and exposes health/model status, never the LAN.
  */
-class ArionLocalHttpServer(private val core: ArionNeuralCore, private val port: Int = 18765) {
+class ArionLocalHttpServer(private val core: ArionBpeNeuralCore, private val port: Int = 18765) {
     @Volatile private var server: ServerSocket? = null
     @Volatile private var active = false
 
@@ -67,7 +67,7 @@ class ArionLocalHttpServer(private val core: ArionNeuralCore, private val port: 
                     method == "GET" && path == "/health" ->
                         """{"service":"ARION local server","status":"ok","bind":"127.0.0.1"}"""
                     method == "GET" && path == "/model/status" ->
-                        """{"model":"ARION Neural Core v0.1","trained":${core.isReady()}}"""
+                        """{"model":"ARION BPE Neural Core v1","trained":${core.isReady()}}"""
                     else -> """{"error":"Not found. Available: GET /health, GET /model/status"}"""
                 }
                 val status = if (method == "GET" && (path == "/health" || path == "/model/status")) "200 OK" else "404 Not Found"
