@@ -347,7 +347,7 @@ class MainActivity : Activity() {
         section("QO‘SHIMCHA IMKONIYATLAR")
         item("☁", "Ob-havo") { openWeather() }
         item("▤", "TXT fayl yaratish") { createTxtFile() }
-        item("⌕", "Internet qidiruvi") { openInternetSearch() }
+        item("⌕", "Mahalliy tadqiqot") { openInternetSearch() }
         item("⚙", "Telefon sozlamalari") { openPhoneSettings() }
         item("🎙", "Ovozli suhbat") { openVoiceMode() }
         scrollMenu.addView(items)
@@ -902,15 +902,15 @@ class MainActivity : Activity() {
                 val selected = choices[which]
                 val scope = if (which == 5) choices.dropLast(1).joinToString("; ") else selected
                 val prompt = """
-                    O‘zbekiston rezidenti uchun quyidagi yo‘nalishda hozir mavjud, qonuniy va amalda foydalanish mumkin bo‘lgan internet daromad imkoniyatlarini izla: $scope.
-                    Internetdan qidir, imkon qadar platformalarning rasmiy sahifalarini ochib tekshir. Har bir variant uchun:
+                    Quyidagi yo‘nalish bo‘yicha O‘zbekistonda boshlash mumkin bo‘lgan daromad g‘oyalarini umumiy bilim asosida tahlil qil: $scope.
+                    Hozir internetga ulanmagansan. Shuning uchun platformalarning bugungi holati, to‘lovlari yoki O‘zbekistondan qabul qilishini tasdiqlama. Har bir variant uchun:
                     1) platforma va rasmiy sayt manzili;
                     2) qanday topshiriq bajariladi va haq qanday hisoblanadi;
                     3) O‘zbekistondan ro‘yxatdan o‘tish/ishlash mumkinmi;
                     4) pul yechish usullari, minimal limit va mavjud cheklovlar;
                     5) real to‘lov dalili yoki rasmiy tarif bormi;
                     6) xavf, firibgarlik belgilari va foydalanuvchi bajarishi kerak bo‘lgan birinchi qadam.
-                    Kamida 3 ta tekshirilgan variant topishga harakat qil. Manba bilan tasdiqlanmagan to‘lov yoki O‘zbekistonda ishlash imkonini fakt sifatida aytma; noma’lum bo‘lsa ochiq yoz. Oldindan depozit talab qiladigan shubhali takliflarni chiqarib tashla. Soxta akkaunt, CAPTCHA, KYC yoki platforma qoidalarini chetlab o‘tishni tavsiya qilma.
+                    3 ta ehtimoliy variant taklif qil. Ularni tekshirilgan deb atama; amaldagi to‘lov va O‘zbekistonda ishlash shartlarini internet orqali keyin tekshirish zarurligini yoz. Oldindan depozit talab qiladigan shubhali takliflarni chiqarib tashla. Soxta akkaunt, CAPTCHA, KYC yoki platforma qoidalarini chetlab o‘tishni tavsiya qilma.
                     Kripto bo‘yicha faqat bozor ma’lumoti, xavf va demo/paper tradingni tushuntir; real savdo, depozit yoki pul o‘tkazma qilma. Hech qanday platformaga Sardor nomidan ro‘yxatdan o‘tma yoki xabar yuborma.
                     Javobni o‘zbek tilida, qisqa taqqoslash jadvali va manba havolalari bilan ber. Eng xavfsiz boshlang‘ich 1–2 variantni alohida tavsiya qil.
                 """.trimIndent()
@@ -1548,8 +1548,8 @@ class MainActivity : Activity() {
             textSize = 16f
         }
         android.app.AlertDialog.Builder(this)
-            .setTitle("ARION — INTERNET TADQIQOTI")
-            .setMessage("Bu bo‘lim hozircha internetga ulanmaydi. Savolni telefon ichidagi ARION modeliga beradi.")
+            .setTitle("ARION — MAHALLIY TAHLIL")
+            .setMessage("Savol telefon ichidagi ARION modeliga beriladi. Hozircha internetdan yangi manba qidirilmaydi.")
             .setView(queryInput)
             .setPositiveButton("QIDIRISH VA TAHLIL") { _, _ ->
                 val query = queryInput.text.toString().trim()
