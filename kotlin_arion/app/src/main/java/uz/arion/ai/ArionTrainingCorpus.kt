@@ -124,6 +124,67 @@ class ArionTrainingCorpus(
         }.trim()
     }
 
+    /**
+     * Extracts the most relevant original sentences from the saved corpus.
+     * This is evidence retrieval, not generated or verified knowledge.
+     */
+    @Synchronized
+    fun extractAnswer(query: String, limit: Int = 4, maxChars: Int = 1200): String {
+        val stopWords = setOf(
+            "bilan", "uchun", "qanday", "nima", "qayer", "qachon", "nega",
+            "men", "sen", "siz", "biz", "ular", "bu", "shu", "o‘sha",
+            "ham", "esa", "yoki", "emas", "bor", "yo‘q", "kerak", "mumkin",
+            "the", "and", "for", "with", "that", "this", "from"
+        )
+        val pattern = Regex("""[\p{L}\p{N}]{3,}""")
+        val terms = pattern.findAll(query.lowercase(java.util.Locale.ROOT))
+            .map { it.value }.filter { it !in stopWords }.toSet()
+        if (terms.isEmpty() || !corpusFile.isFile) return ""
+
+        val sentences = readAll()
+            .split(Regex("""(?<=[.!?])\s+|\n+"""))
+            .map { it.trim() }
+            .filter { it.length >= 25 }
+            .distinct()
+        if (sentences.isEmpty()) return ""
+
+        val tokenized = sentences.map { sentence ->
+            pattern.findAll(sentence.lowercase(java.util.Locale.ROOT)).map { it.value }.toList()
+        }
+        val df = HashMap<String, Int>()
+        tokenized.forEach { words ->
+            words.toSet().filter { it in terms }.forEach { term ->
+                df[term] = (df[term] ?: 0) + 1
+            }
+        }
+        val total = sentences.size.toDouble()
+        val ranked = sentences.indices.mapNotNull { index ->
+            val words = tokenized[index]
+            if (words.isEmpty()) return@mapNotNull null
+            val counts = words.groupingBy { it }.eachCount()
+            val matched = terms.filter { (counts[it] ?: 0) > 0 }
+            if (matched.isEmpty()) return@mapNotNull null
+            var score = 0.0
+            matched.forEach { term ->
+                val idf = kotlin.math.ln(1.0 + (total - (df[term] ?: 0) + 0.5) /
+                    ((df[term] ?: 0) + 0.5))
+                score += idf * (1.0 + kotlin.math.ln((counts[term] ?: 1).toDouble()))
+            }
+            val coverage = matched.size.toDouble() / terms.size.coerceAtLeast(1)
+            score *= 0.5 + coverage
+            Triple(score, index, sentences[index])
+        }.sortedWith(compareByDescending<Triple<Double, Int, String>> { it.first }.thenBy { it.second })
+
+        if (ranked.isEmpty()) return ""
+        return buildString {
+            for ((_, _, sentence) in ranked.take(limit.coerceIn(1, 6))) {
+                val remaining = maxChars - length
+                if (remaining <= 0) break
+                append("• ").append(sentence.take(remaining)).append("\n")
+            }
+        }.trim()
+    }
+
     @Synchronized
     fun readAll(): String {
         if (!corpusFile.isFile) return ""
