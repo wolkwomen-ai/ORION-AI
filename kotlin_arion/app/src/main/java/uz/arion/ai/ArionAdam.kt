@@ -11,7 +11,7 @@ internal class ArionAdam(
 ) {
     init {
         require(parameterCount > 0)
-        require(beta1 in 0f..<1f && beta2 in 0f..<1f && epsilon > 0f)
+        require(beta1 >= 0f && beta1 < 1f && beta2 >= 0f && beta2 < 1f && epsilon > 0f)
     }
 
     private val firstMoment = FloatArray(parameterCount)
