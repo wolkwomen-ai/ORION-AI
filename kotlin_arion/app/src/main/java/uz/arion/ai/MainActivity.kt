@@ -68,6 +68,8 @@ class MainActivity : Activity() {
     private var voicePaused = false
     private var agentMode = false
     private val agentCore = ArionAgentCore()
+    private val ggufModelStore by lazy { ArionGgufModelStore(this) }
+    private val ggufPickerRequestCode = 710
     private var agentLedgerLoaded = false
     private var pendingTxtContent = ""
     private var pendingTxtName = "arion_eslatma.txt"
@@ -97,6 +99,12 @@ class MainActivity : Activity() {
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
             WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         buildScreen()
+        thread(name = "arion-gguf-autoload") {
+            val model = ggufModelStore.modelFile
+            if (model.isFile) runCatching { ArionLlamaEngine.load(model.absolutePath, 2, 1024) }
+                .onSuccess { runOnUiThread { status.text = "Mahalliy GGUF modeli tayyor" } }
+                .onFailure { runOnUiThread { status.text = "GGUF model yuklanmadi: ${it.message}" } }
+        }
         addMessage("ARION", "Assalomu alaykum! Men ARIONman. Sizga qanday yordam beray?")
     }
 
@@ -337,6 +345,7 @@ class MainActivity : Activity() {
         item("🧠", "O‘zini rivojlantirish") { openSelfDevelopment() }
         item("✦", "Agent rejimi") { toggleAgentMode() }
         item("🧠", "Mustaqil agent markazi") { openAgentCenter() }
+        item("⬇", "Katta oflayn GGUF modelini tanlash") { openGgufModelPicker() }
         item("📦", "Mahsulotlar va sotuv") { showCloudBusinessDashboard() }
         item("💰", "Daromad imkoniyatlari") { openIncomeOpportunities() }
         item("🕶", "Maxfiy brend va biznes profili") { openPrivateBusinessProfile() }
@@ -351,7 +360,7 @@ class MainActivity : Activity() {
         drawer.addView(scrollMenu, LinearLayout.LayoutParams(-1, 0, 1f))
 
         val footer = TextView(this).apply {
-            text = "ARION AI  •  3.7.0"
+            text = "ARION AI  •  5.2.0"
             textSize = 11f
             setTextColor(Color.GRAY)
             setPadding(dp(8), dp(14), dp(8), dp(4))
@@ -1802,7 +1811,43 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated API; used for document and image picker compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == ggufPickerRequestCode && resultCode == RESULT_OK) {
+            val uri = data?.data
+            if (uri != null) {
+                thread(name = "arion-gguf-import") {
+                    runCatching {
+                        val file = ggufModelStore.import(uri)
+                        ArionLlamaEngine.load(file.absolutePath, 2, 1024)
+                        file
+                    }.onSuccess { file ->
+                        runOnUiThread {
+                            status.text = "Oflayn model tayyor"
+                            addMessage("ARION", "GGUF modeli telefonga saqlandi va yuklandi.\\nFayl: ${file.name}\\nHajmi: ${file.length() / (1024L * 1024L)} MB")
+                        }
+                    }.onFailure { error ->
+                        runOnUiThread {
+                            status.text = "Model yuklanmadi"
+                            addMessage("ARION", "GGUF model xatosi: ${error.message ?: "noma’lum xato"}")
+                        }
+                    }
+                }
+            }
+            return
+        }
         handleMenuActivityResult(requestCode, resultCode, data)
+    }
+
+    private fun openGgufModelPicker() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/octet-stream", "application/x-gguf"))
+        }
+        try {
+            startActivityForResult(intent, ggufPickerRequestCode)
+        } catch (error: Exception) {
+            Toast.makeText(this, "Model tanlash oynasi ochilmadi: ${error.message}", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun newChat() {
@@ -2040,6 +2085,55 @@ class MainActivity : Activity() {
 
     private fun askBackend(question: String, speakAnswer: Boolean) {
         if (handleDeviceCommand(question)) return
+        if (ArionLlamaEngine.isReady()) {
+            if (waitingForAnswer) return
+            waitingForAnswer = true
+            status.text = "ARION telefon ichidagi Qwen modelida javob tayyorlamoqda…"
+            thread(name = "arion-offline-inference") {
+                val answer = try {
+                    val memory = getSharedPreferences("arion_memory", Context.MODE_PRIVATE)
+                        .getString("notes", "").orEmpty().take(1200)
+                    val history = synchronized(chatHistory) {
+                        chatHistory.takeLast(8).map { JSONObject(it.toString()) }
+                    }
+                    val prompt = buildString {
+                        append("<|im_start|>system\\nSen ARION nomli o‘zbek tilidagi yordamchisan. Tabiiy, ravon va grammatik to‘g‘ri o‘zbekcha javob ber. Savolga bevosita javob ber, hisob-kitobni tekshir, keraksiz takrorlama. Bilmagan narsangni to‘qima. Internetga ulanmagan bo‘lsang, yangi ma’lumotni tekshirdim deb aytma.\\n")
+                        if (memory.isNotBlank()) append("Foydalanuvchi xotirasi: ").append(memory).append("\\n")
+                        append("<|im_end|>\\n")
+                        history.forEach { item ->
+                            val role = item.optString("role")
+                            val content = item.optString("content")
+                            if ((role == "user" || role == "assistant") && content.isNotBlank()) {
+                                append("<|im_start|>").append(role).append("\\n")
+                                    .append(content.take(1000)).append("<|im_end|>\\n")
+                            }
+                        }
+                        append("<|im_start|>user\\n").append(question)
+                            .append("<|im_end|>\\n<|im_start|>assistant\\n")
+                    }
+                    val raw = ArionLlamaEngine.generate(prompt, 128).trim()
+                    val body = raw.ifBlank { "Javob yaratilmadi. Savolni qisqaroq yozib qayta urinib ko‘ring." }
+                    "ARION QWEN/GGUF OFLAYN MODELI JAVOBI:\\n$body\\n\\nEslatma: bu javob telefon ichidagi model tomonidan yaratildi; muhim faktlarni tekshiring."
+                } catch (error: Exception) {
+                    "Oflayn model xatosi: ${error.localizedMessage ?: error.javaClass.simpleName}"
+                }
+                if (answer.startsWith("ARION QWEN/GGUF")) {
+                    synchronized(chatHistory) {
+                        chatHistory.add(JSONObject().put("role", "user").put("content", question))
+                        chatHistory.add(JSONObject().put("role", "assistant").put("content", answer))
+                        while (chatHistory.size > 30) chatHistory.removeAt(0)
+                    }
+                }
+                runOnUiThread {
+                    waitingForAnswer = false
+                    status.text = ""
+                    addMessage("ARION", answer)
+                    if (speakAnswer) speak(speechFriendlyText(answer))
+                    else if (liveMode) resumeLiveListening()
+                }
+            }
+            return
+        }
         val apiKey = readApiKey()
         if (apiKey.isNullOrBlank()) {
             showApiKeyDialog { askBackend(question, speakAnswer) }
