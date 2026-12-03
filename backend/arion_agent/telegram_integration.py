@@ -1,0 +1,240 @@
+"""Telegram customer-facing integration for ARION.
+
+Only replies to users who contact the bot. It never broadcasts or contacts
+prospects. Configure TELEGRAM_BOT_TOKEN and TELEGRAM_WEBHOOK_SECRET in Render.
+"""
+from __future__ import annotations
+
+import hmac
+import secrets
+import os
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import httpx
+from fastapi import APIRouter, HTTPException, Request
+
+router = APIRouter()
+BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+WEBHOOK_SECRET = os.getenv("TELEGRAM_WEBHOOK_SECRET", "").strip()
+API_TOKEN = os.getenv("ARION_API_TOKEN", "").strip()
+DB_PATH = os.getenv("ARION_DB_PATH", "./arion.sqlite3")
+
+WELCOME = (
+    "Assalomu alaykum! 👋\n"
+    "<b>ARION Raqamli Studiyasi</b> botiga xush kelibsiz.\n\n"
+    "Bizning xizmatlarimiz:\n"
+    "🎨 Dizayn va reklama materiallari\n"
+    "✍️ Matn, tarjima va kontent tayyorlash\n"
+    "🎬 Video uchun ssenariy va g‘oyalar\n"
+    "🤖 AI yordamida biznes kontentlari\n\n"
+    "Buyurtma berish: /order\n"
+    "Xizmatlar: /services\n"
+    "Yordam: /help\n\n"
+    "Buyurtmangiz operator ko‘rib chiqishi uchun saqlanadi. "
+    "Narx va muddat alohida kelishiladi."
+)
+
+SERVICES = (
+    "🎨 <b>ARION xizmatlari</b>\n\n"
+    "1. Logo, banner va reklama dizayni uchun maketlar\n"
+    "2. Telegram/Instagram post matnlari\n"
+    "3. Mahsulot va xizmat tavsiflari\n"
+    "4. Video ssenariy va qisqa rolik g‘oyalari\n"
+    "5. Tarjima va matnni tahrirlash\n"
+    "6. Biznes uchun AI kontent to‘plamlari\n\n"
+    "Buyurtma: /order"
+)
+
+HELP = (
+    "Buyruqlar:\n"
+    "/start — botni boshlash\n"
+    "/services — xizmatlar ro‘yxati\n"
+    "/order — buyurtma qoldirish\n"
+    "/help — yordam\n\n"
+    "Buyurtma yuborilganda ism, aloqa usuli va kerakli ishni yozing. "
+    "Maxfiy karta ma’lumotlari yoki parollarni yubormang."
+)
+
+
+def _db() -> sqlite3.Connection:
+    Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(DB_PATH, timeout=20)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS telegram_orders (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            telegram_user_id TEXT NOT NULL,
+            username TEXT NOT NULL DEFAULT '',
+            full_name TEXT NOT NULL DEFAULT '',
+            message TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'new',
+            created_at TEXT NOT NULL
+        )
+    """)
+    conn.commit()
+    return conn
+
+
+async def _telegram(method: str, payload: dict[str, Any]) -> dict[str, Any]:
+    if not BOT_TOKEN:
+        raise HTTPException(503, "Telegram bot tokeni Render’da sozlanmagan")
+    url = f"https://api.telegram.org/bot{BOT_TOKEN}/{method}"
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            response = await client.post(url, json=payload)
+            response.raise_for_status()
+            data = response.json()
+        if not data.get("ok"):
+            raise HTTPException(502, "Telegram API so‘rovni qabul qilmadi")
+        return data
+    except httpx.HTTPError:
+        raise HTTPException(502, "Telegram bilan bog‘lanishda xatolik")
+
+
+async def _send(chat_id: int, text: str) -> None:
+    await _telegram("sendMessage", {
+        "chat_id": chat_id,
+        "text": text,
+        "parse_mode": "HTML",
+        "disable_web_page_preview": True,
+    })
+
+
+@router.get("/v1/integrations/telegram/status")
+async def telegram_status():
+    """Non-secret configuration status; never returns the bot token."""
+    return {
+        "provider": "telegram",
+        "bot_token_configured": bool(BOT_TOKEN),
+        "webhook_secret_configured": bool(WEBHOOK_SECRET),
+        "webhook_path": "/v1/integrations/telegram/webhook",
+        "customer_replies": bool(BOT_TOKEN and WEBHOOK_SECRET),
+        "inline_mode_handler": bool(BOT_TOKEN),
+        "channel_publishing": False,
+        "note": "Bot foydalanuvchi yozgandan keyin javob beradi. Ommaviy kanalga avtomatik post yuborish alohida ruxsat va kanal identifikatorini talab qiladi."
+    }
+
+
+@router.post("/v1/integrations/telegram/register-webhook")
+async def telegram_register_webhook(request: Request):
+    """Register this Render endpoint with Telegram; requires the ARION owner token."""
+    auth = request.headers.get("Authorization", "")
+    supplied = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+    if not API_TOKEN or not secrets.compare_digest(supplied, API_TOKEN):
+        raise HTTPException(401, "ARION egasi ruxsati talab qilinadi")
+    if not BOT_TOKEN or not WEBHOOK_SECRET:
+        raise HTTPException(503, "TELEGRAM_BOT_TOKEN va TELEGRAM_WEBHOOK_SECRET sozlanmagan")
+    base = str(request.base_url).rstrip("/")
+    webhook_url = base + "/v1/integrations/telegram/webhook"
+    result = await _telegram("setWebhook", {
+        "url": webhook_url,
+        "secret_token": WEBHOOK_SECRET,
+        "allowed_updates": ["message", "inline_query"],
+        "drop_pending_updates": False
+    })
+    return {"ok": True, "webhook_url": webhook_url, "telegram_result": result.get("result")}
+
+
+@router.post("/v1/integrations/telegram/webhook")
+async def telegram_webhook(request: Request):
+    if not BOT_TOKEN or not WEBHOOK_SECRET:
+        raise HTTPException(503, "Telegram integratsiyasi Render’da sozlanmagan")
+    supplied = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
+    if not supplied or not hmac.compare_digest(supplied, WEBHOOK_SECRET):
+        raise HTTPException(401, "Telegram webhook imzosi noto‘g‘ri")
+    raw = await request.body()
+    if len(raw) > 65536:
+        raise HTTPException(413, "Telegram yangilanishi juda katta")
+    try:
+        update = await request.json()
+    except Exception:
+        raise HTTPException(400, "Telegram JSON noto‘g‘ri")
+
+    # Inline mode: offer a compact service card that users can insert into chats.
+    inline = update.get("inline_query")
+    if isinstance(inline, dict):
+        query_id = str(inline.get("id", ""))
+        if query_id:
+            result = {
+                "type": "article",
+                "id": "arion-services",
+                "title": "ARION xizmatlari",
+                "description": "Dizayn, reklama, matn, video ssenariy va AI kontent",
+                "input_message_content": {
+                    "message_text": (
+                        "🎨 ARION Raqamli Studiyasi\n"
+                        "Dizayn • Reklama • Matn • Video ssenariy • AI kontent\n"
+                        "Buyurtma: @ArionStudio2026Bot"
+                    )
+                }
+            }
+            await _telegram("answerInlineQuery", {
+                "inline_query_id": query_id,
+                "results": [result],
+                "cache_time": 60,
+                "is_personal": True
+            })
+        return {"ok": True}
+
+    message = update.get("message")
+    if not isinstance(message, dict):
+        return {"ok": True}
+    chat = message.get("chat") or {}
+    # Do not process groups/channels or messages without a normal text body.
+    if chat.get("type") != "private":
+        return {"ok": True}
+    chat_id = chat.get("id")
+    user = message.get("from") or {}
+    text = str(message.get("text") or "").strip()
+    if not chat_id or not text:
+        return {"ok": True}
+    command = text.split()[0].split("@")[0].lower()
+
+    if command in ("/start", "/start@arionstudio2026bot"):
+        await _send(chat_id, WELCOME)
+    elif command == "/services":
+        await _send(chat_id, SERVICES)
+    elif command == "/help":
+        await _send(chat_id, HELP)
+    elif command == "/order":
+        await _send(
+            chat_id,
+            "📝 <b>Buyurtma qoldirish</b>\n\n"
+            "Keyingi xabarda quyidagilarni yozing:\n"
+            "1. Qaysi xizmat kerak?\n"
+            "2. Ish tafsilotlari\n"
+            "3. Ismingiz va bog‘lanish uchun Telegram/telefon\n\n"
+            "Xabar yuborilgach, buyurtma ARION ro‘yxatiga saqlanadi."
+        )
+    elif text.startswith("/"):
+        await _send(chat_id, "Bu buyruq topilmadi. /help ni bosing.")
+    else:
+        # Treat a normal private message as an order/request and persist it.
+        conn = _db()
+        try:
+            conn.execute(
+                """INSERT INTO telegram_orders
+                   (telegram_user_id, username, full_name, message, created_at)
+                   VALUES(?,?,?,?,?)""",
+                (
+                    str(user.get("id", "")),
+                    str(user.get("username", ""))[:100],
+                    " ".join(x for x in [user.get("first_name"), user.get("last_name")] if x)[:160],
+                    text[:4000],
+                    datetime.now(timezone.utc).isoformat(),
+                ),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        await _send(
+            chat_id,
+            "✅ Xabaringiz ARION buyurtmalar ro‘yxatiga saqlandi. "
+            "Operator ko‘rib chiqib, Telegram orqali javob beradi. "
+            "Bu avtomatik tasdiqlangan buyurtma yoki to‘lov emas."
+        )
+    return {"ok": True}
