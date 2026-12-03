@@ -104,7 +104,7 @@ class MainActivity : Activity() {
         initLocalSpeech()
         thread(name = "arion-gguf-autoload") {
             val model = ggufModelStore.modelFile
-            if (model.isFile) runCatching { ArionLlamaEngine.load(model.absolutePath, 3, 2048) }
+            if (model.isFile) runCatching { ArionLlamaEngine.load(model.absolutePath, 2, 1024) }
                 .onSuccess { runOnUiThread { status.text = "Mahalliy GGUF modeli tayyor" } }
                 .onFailure { runOnUiThread { status.text = "GGUF model yuklanmadi: ${it.message}" } }
         }
@@ -363,7 +363,7 @@ class MainActivity : Activity() {
         drawer.addView(scrollMenu, LinearLayout.LayoutParams(-1, 0, 1f))
 
         val footer = TextView(this).apply {
-            text = "ARION AI  •  5.0.0"
+            text = "ARION AI  •  5.1.1"
             textSize = 11f
             setTextColor(Color.GRAY)
             setPadding(dp(8), dp(14), dp(8), dp(4))
@@ -1359,7 +1359,7 @@ class MainActivity : Activity() {
                 thread(name = "arion-gguf-import") {
                     runCatching {
                         val file = ggufModelStore.import(uri)
-                        ArionLlamaEngine.load(file.absolutePath, 3, 2048)
+                        ArionLlamaEngine.load(file.absolutePath, 2, 1024)
                         file
                     }.onSuccess { file ->
                         runOnUiThread {
@@ -1613,7 +1613,7 @@ class MainActivity : Activity() {
                         append("<|im_end|>\n<|im_start|>user\n").append(question)
                         append("<|im_end|>\n<|im_start|>assistant\n")
                     }
-                    ArionLlamaEngine.generate(prompt, 256).trim().takeIf { it.isNotBlank() }
+                    ArionLlamaEngine.generate(prompt, 64).trim().takeIf { it.isNotBlank() }
                 }.getOrNull() else null
                 if (!ggufAnswer.isNullOrBlank()) {
                     "ARION QWEN/ GGUF OFLAYN MODELI JAVOBI:\n$ggufAnswer\n\nEslatma: bu telefon ichida ishlayotgan model; muhim faktlarni mustaqil tekshiring."
