@@ -59,6 +59,8 @@ class MainActivity : Activity() {
     private val agentCore = ArionAgentCore()
     private val arionBpeNeuralCore by lazy { ArionBpeNeuralCore(File(filesDir, "arion_neural/arion-phone-bpe.arn"), File(filesDir, "arion_neural/arion-tokenizer.bpe")) }
     private val arionTrainingCorpus by lazy { ArionTrainingCorpus(File(filesDir, "arion_neural/training")) }
+    private val ggufModelStore by lazy { ArionGgufModelStore(this) }
+    private val ggufPickerRequestCode = 710
     private var agentLedgerLoaded = false
     private var pendingTxtContent = ""
     private var pendingTxtName = "arion_eslatma.txt"
@@ -100,6 +102,12 @@ class MainActivity : Activity() {
         buildScreen()
         startLocalServerService()
         initLocalSpeech()
+        thread(name = "arion-gguf-autoload") {
+            val model = ggufModelStore.modelFile
+            if (model.isFile) runCatching { ArionLlamaEngine.load(model.absolutePath, 3, 2048) }
+                .onSuccess { runOnUiThread { status.text = "Mahalliy GGUF modeli tayyor" } }
+                .onFailure { runOnUiThread { status.text = "GGUF model yuklanmadi: ${it.message}" } }
+        }
         addMessage("ARION", "Assalomu alaykum! Men ARIONman. Telefon ichidagi mustaqil server ishga tushirildi.")
     }
 
@@ -341,6 +349,7 @@ class MainActivity : Activity() {
         item("✦", "Agent rejimi") { toggleAgentMode() }
         item("🧠", "Mustaqil agent markazi") { openAgentCenter() }
         item("🧠", "ARION telefon modeli") { openLocalModelManager() }
+        item("⬇", "Katta oflayn GGUF modelini tanlash") { openGgufModelPicker() }
         item("💰", "Daromad imkoniyatlari") { openIncomeOpportunities() }
         item("🕶", "Maxfiy brend va biznes profili") { openPrivateBusinessProfile() }
         item("🔐", "VPN sozlamalari") { openVpnSettings() }
@@ -1344,7 +1353,43 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated API; used for document and image picker compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == ggufPickerRequestCode && resultCode == RESULT_OK) {
+            val uri = data?.data
+            if (uri != null) {
+                thread(name = "arion-gguf-import") {
+                    runCatching {
+                        val file = ggufModelStore.import(uri)
+                        ArionLlamaEngine.load(file.absolutePath, 3, 2048)
+                        file
+                    }.onSuccess { file ->
+                        runOnUiThread {
+                            status.text = "Oflayn model tayyor"
+                            addMessage("ARION", "GGUF modeli telefonga saqlandi va yuklandi.\nFayl: ${file.name}\nHajmi: ${file.length() / (1024L * 1024L)} MB")
+                        }
+                    }.onFailure { error ->
+                        runOnUiThread {
+                            status.text = "Model yuklanmadi"
+                            addMessage("ARION", "GGUF model xatosi: ${error.message ?: "noma’lum xato"}")
+                        }
+                    }
+                }
+            }
+            return
+        }
         handleMenuActivityResult(requestCode, resultCode, data)
+    }
+
+    private fun openGgufModelPicker() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/octet-stream", "application/x-gguf"))
+        }
+        try {
+            startActivityForResult(intent, ggufPickerRequestCode)
+        } catch (error: Exception) {
+            Toast.makeText(this, "Model tanlash oynasi ochilmadi: ${error.message}", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun newChat() {
@@ -1560,7 +1605,18 @@ class MainActivity : Activity() {
                 val memory = getSharedPreferences("arion_memory", Context.MODE_PRIVATE)
                     .getString("notes", "").orEmpty().take(1000)
                 val sources = arionTrainingCorpus.searchRelevant(question, 3, 1600)
-                if (sources.isNotBlank()) {
+                val ggufAnswer = if (ArionLlamaEngine.isReady()) runCatching {
+                    val prompt = buildString {
+                        append("Sen ARION nomli o‘zbek tilidagi yordamchisan. Savolga aniq va tabiiy javob ber. Bilmagan narsangni to‘qima; internetga ulanmagan bo‘lsang, buni ochiq ayt.\n")
+                        if (memory.isNotBlank()) append("Foydalanuvchi xotirasi: ").append(memory).append("\n")
+                        if (sources.isNotBlank()) append("Saqlangan manbalardan kontekst (tekshirilmagan):\n").append(sources).append("\n")
+                        append("Foydalanuvchi savoli: ").append(question).append("\nARION:")
+                    }
+                    ArionLlamaEngine.generate(prompt, 256).trim().takeIf { it.isNotBlank() }
+                }.getOrNull() else null
+                if (!ggufAnswer.isNullOrBlank()) {
+                    "ARION QWEN/ GGUF OFLAYN MODELI JAVOBI:\n$ggufAnswer\n\nEslatma: bu telefon ichida ishlayotgan model; muhim faktlarni mustaqil tekshiring."
+                } else if (sources.isNotBlank()) {
                     val extracted = arionTrainingCorpus.extractAnswer(question, 4, 1200)
                     if (extracted.isNotBlank()) {
                         "ARIONNING SAQLANGAN MANBALARIDAN TOPILGAN JAVOB:\n$extracted\n\nEslatma: bu asl matndan ajratilgan parchalar; mustaqil tekshirilgan fakt emas."
