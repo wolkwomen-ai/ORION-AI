@@ -28,6 +28,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 from product_files import build_product_files
+from telegram_integration import register_webhook_on_startup
 
 DB_PATH = os.getenv("ARION_DB_PATH", "./arion.sqlite3")
 API_TOKEN = os.getenv("ARION_API_TOKEN", "")
@@ -396,6 +397,9 @@ async def scheduler_loop() -> None:
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
+    # Configure Telegram webhook automatically from Render's service URL.
+    # This avoids requiring the owner to expose or manually enter ARION_API_TOKEN.
+    await register_webhook_on_startup()
     task = asyncio.create_task(scheduler_loop())
     yield
     task.cancel()
