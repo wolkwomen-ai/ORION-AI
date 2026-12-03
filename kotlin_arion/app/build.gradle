@@ -11,8 +11,8 @@ android {
         applicationId 'uz.arion.ai'
         minSdk 26
         targetSdk 35
-        versionCode 501
-        versionName '5.1.0'
+        versionCode 502
+        versionName '5.1.1'
         ndk { abiFilters 'arm64-v8a' }
         externalNativeBuild { cmake { cppFlags '-std=c++17' } }
     }
