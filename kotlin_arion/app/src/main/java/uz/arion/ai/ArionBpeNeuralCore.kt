@@ -42,7 +42,7 @@ class ArionBpeNeuralCore(private val modelFile: File, private val tokenizerFile:
     }
 
     private fun initialize() {
-        require(vocab in 257..1024) { "BPE lug‘ati hajmi noto‘g‘ri: $vocab" }
+        require(vocab in 256..1024) { "BPE lug‘ati hajmi noto‘g‘ri: $vocab" }
         wx = FloatArray(vocab * H)
         wy = FloatArray(H * vocab)
         by = FloatArray(vocab)
