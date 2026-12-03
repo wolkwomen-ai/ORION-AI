@@ -58,13 +58,26 @@ class MainActivity : Activity() {
     private var agentMode = false
     private val agentCore = ArionAgentCore()
     private val arionNeuralCore by lazy { ArionNeuralCore(File(filesDir, "arion_neural/arion-phone.arn")) }
-    private val arionLocalServer by lazy { ArionLocalHttpServer(arionNeuralCore) }
     private val arionTrainingCorpus by lazy { ArionTrainingCorpus(File(filesDir, "arion_neural/training")) }
     private var agentLedgerLoaded = false
     private var pendingTxtContent = ""
     private var pendingTxtName = "arion_eslatma.txt"
     private var liveTranscriptView: TextView? = null
     private val chatHistory = mutableListOf<JSONObject>()
+
+    private fun startLocalServerService(action: String = ArionLocalServerService.ACTION_START) {
+        val serviceIntent = Intent(this, ArionLocalServerService::class.java).setAction(action)
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(serviceIntent)
+            else startService(serviceIntent)
+        } catch (e: Exception) {
+            Toast.makeText(this, "Mahalliy serverni ishga tushirib bo‘lmadi: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun isLocalServerServiceRunning(): Boolean =
+        getSharedPreferences("arion_local_service", Context.MODE_PRIVATE)
+            .getBoolean("running", false)
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun rounded(color: Int, radius: Int): GradientDrawable =
@@ -85,7 +98,7 @@ class MainActivity : Activity() {
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
             WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         buildScreen()
-        arionLocalServer.start()
+        startLocalServerService()
         initLocalSpeech()
         addMessage("ARION", "Assalomu alaykum! Men ARIONman. Telefon ichidagi mustaqil server ishga tushirildi.")
     }
@@ -1106,7 +1119,7 @@ class MainActivity : Activity() {
     private fun showDevelopmentDiagnostics() {
         val prefs = getSharedPreferences("arion_development", Context.MODE_PRIVATE)
         val ownModelReady = arionNeuralCore.isReady()
-        val localServerReady = arionLocalServer.isRunning()
+        val localServerReady = isLocalServerServiceRunning()
         val micReady = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val speechReady = SpeechRecognizer.isRecognitionAvailable(this)
         val learningCount = prefs.getString("learning_notes", "").orEmpty()
@@ -1349,7 +1362,7 @@ class MainActivity : Activity() {
             "\nModel fayli: ${if (modelFile.isFile) "saqlangan" else "yo‘q"}" +
             "\nO‘quv hujjatlari: ${corpus.documents}" +
             "\nO‘quv xotirasi: ${corpus.bytes} / ${corpus.maxBytes} bayt" +
-            "\nMahalliy server: ${if (arionLocalServer.isRunning()) "ishlayapti" else "to‘xtagan"}" +
+            "\nMahalliy server: ${if (isLocalServerServiceRunning()) "ishlayapti" else "to‘xtagan"}" +
             "\nManzil: http://127.0.0.1:18765" +
             "\n\nBu hali kichik tajriba RNN modeli; to‘liq suhbat modeli emas. O‘quv matnlari telefonning shaxsiy xotirasida qoladi."
         val actions = arrayOf("O‘quv matnini qo‘shish va o‘qitish", "Model va o‘quv xotirasi holati", "Mahalliy serverni qayta ishga tushirish", "O‘quv matnlarini tozalash")
@@ -1366,7 +1379,7 @@ class MainActivity : Activity() {
                         android.app.AlertDialog.Builder(this).setTitle("ARION HOLATI").setMessage(info)
                             .setPositiveButton("YOPISH", null).show()
                     }
-                    2 -> { arionLocalServer.stop(); arionLocalServer.start(); Toast.makeText(this, "Mahalliy server qayta ishga tushirildi", Toast.LENGTH_SHORT).show() }
+                    2 -> { startLocalServerService(ArionLocalServerService.ACTION_RESTART); Toast.makeText(this, "Mahalliy server qayta ishga tushirish so‘rovini oldi", Toast.LENGTH_SHORT).show() }
                     3 -> android.app.AlertDialog.Builder(this)
                         .setTitle("O‘QUV MATNLARINI TOZALASH")
                         .setMessage("Saqlangan o‘quv matnlari o‘chiriladi. O‘qitilgan model vaznlari o‘chmaydi.")
@@ -1417,6 +1430,7 @@ class MainActivity : Activity() {
                     }
                     runOnUiThread {
                         status.text = ""
+                        if (result.isSuccess) startLocalServerService(ArionLocalServerService.ACTION_RESTART)
                         val s = arionTrainingCorpus.status()
                         val message = result.getOrElse { "O‘qitish xatosi: ${it.message}" } +
                             "\n\nSaqlangan hujjatlar: ${s.documents}\nKorpus hajmi: ${s.bytes} bayt"
@@ -1872,7 +1886,6 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         liveMode = false
-        try { arionLocalServer.stop() } catch (_: Exception) {}
         try { recognizer?.destroy() } catch (_: Exception) {}
         try { localTts?.stop(); localTts?.shutdown() } catch (_: Exception) {}
         localTts = null
