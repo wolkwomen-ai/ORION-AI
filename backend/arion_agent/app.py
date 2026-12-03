@@ -697,14 +697,14 @@ async def wallet_summary():
 async def owner_report():
     """Factual owner report. Drafts and projected values are never counted as income."""
     with db() as c:
-        state = dict(c.execute("SELECT last_cycle,last_error,cycle_count FROM agent_state WHERE id=1").fetchone())
+        state = dict(c.execute("SELECT a.last_cycle,a.last_error,a.cycle_count,p.active FROM agent_state a CROSS JOIN profile p WHERE a.id=1 AND p.id=1").fetchone())
         task_rows = c.execute("SELECT id,title,kind,status,created_at,updated_at FROM tasks ORDER BY created_at DESC LIMIT 20").fetchall()
         product_rows = c.execute("SELECT id,title,audience,format,price_suggestion,status,created_at FROM digital_products ORDER BY created_at DESC LIMIT 20").fetchall()
         income = c.execute("SELECT currency,COUNT(*) AS entries,COALESCE(SUM(amount_minor),0) AS total_minor FROM ledger WHERE direction='income' GROUP BY currency").fetchall()
         expenses = c.execute("SELECT currency,COUNT(*) AS entries,COALESCE(SUM(amount_minor),0) AS total_minor FROM ledger WHERE direction='expense' GROUP BY currency").fetchall()
     return {
         "generated_at": now(),
-        "agent": {"active": bool(state["last_cycle"]) or cycle_lock.locked(), "cycle_count": int(state["cycle_count"]), "last_cycle": state["last_cycle"], "last_error": state["last_error"], "cycle_running_now": cycle_lock.locked()},
+        "agent": {"active": bool(state["active"]), "cycle_count": int(state["cycle_count"]), "last_cycle": state["last_cycle"], "last_error": state["last_error"], "cycle_running_now": cycle_lock.locked()},
         "tasks": {"count_returned": len(task_rows), "items": [dict(x) for x in task_rows]},
         "products": {"count_returned": len(product_rows), "items": [dict(x) for x in product_rows], "note": "Mahsulotlar qoralama; narx taklifi sotuv yoki daromad emas."},
         "ledger": {"recorded_income": [dict(x) for x in income], "recorded_expenses": [dict(x) for x in expenses], "note": "Faqat egasi kiritgan yozuvlar; bank tushumi mustaqil tekshirilmaydi."}
