@@ -8,7 +8,6 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.security.MessageDigest
-import java.util.Locale
 import java.util.Random
 import kotlin.math.exp
 import kotlin.math.sqrt
@@ -28,7 +27,7 @@ class ArionTinyTransformer(
 ) {
     companion object {
         private const val MAGIC = "ARIONTR1"
-        private const val VERSION = 1
+        private const val VERSION = 2
         private const val D = 32
         private const val HEADS = 2
         private const val HEAD_DIM = D / HEADS
@@ -50,6 +49,10 @@ class ArionTinyTransformer(
     private val finalGamma = FloatArray(D) { 1f }
     private val finalBeta = FloatArray(D)
     @Volatile private var loaded = false
+    @Volatile private var trainedTokens = 0L
+    @Volatile private var optimizerSteps = 0L
+    private val adamM = FloatArray(vocabularySize * D)
+    private val adamV = FloatArray(vocabularySize * D)
 
     init {
         require(vocabularySize in 256..MAX_VOCAB) { "Transformer lug‘ati hajmi noto‘g‘ri." }
@@ -61,7 +64,8 @@ class ArionTinyTransformer(
     @Synchronized fun isReady(): Boolean = loaded
     fun modelDescription(): String =
         "Decoder-only Transformer: $BLOCKS blok, $HEADS bosh, d=$D, FFN=$FF, context=$contextLength. " +
-            if (loaded) "Checkpoint yuklangan." else "Faqat boshlang‘ich vaznlar; hali o‘qitilmagan."
+            if (trainedTokens > 0) "Qisman o‘qitilgan: $trainedTokens token; attention/FFN vaznlari muzlatilgan."
+            else "Hali o‘qitilmagan."
 
     private fun tokenizerHash(): ByteArray =
         MessageDigest.getInstance("SHA-256").digest(tokenizerFile.readBytes())
@@ -112,8 +116,8 @@ class ArionTinyTransformer(
         return 0.5f * x * (1f + kotlin.math.tanh(inner))
     }
 
-    /** Returns next-token logits. Future positions are excluded by the causal attention loop. */
-    @Synchronized fun nextTokenLogits(tokenIds: IntArray): FloatArray {
+    /** Returns the final hidden state. Future positions are excluded by causal attention. */
+    private fun forwardLastHidden(tokenIds: IntArray): FloatArray {
         require(tokenIds.isNotEmpty()) { "Kirish tokenlari bo‘sh." }
         require(tokenIds.all { it in 0 until vocabularySize }) { "Token ID lug‘atdan tashqarida." }
         val ids = tokenIds.takeLast(contextLength)
@@ -159,14 +163,88 @@ class ArionTinyTransformer(
             }
         }
 
-        val last = layerNorm(states.last(), finalGamma, finalBeta)
-        return FloatArray(vocabularySize) { token ->
+        return layerNorm(states.last(), finalGamma, finalBeta)
+    }
+
+    private fun logitsFromHidden(hidden: FloatArray): FloatArray =
+        FloatArray(vocabularySize) { token ->
             var score = 0f
             val base = token * D
-            for (d in 0 until D) score += embedding[base + d] * last[d]
+            for (d in 0 until D) score += embedding[base + d] * hidden[d]
             score
         }
+
+    /** Returns next-token logits. */
+    @Synchronized fun nextTokenLogits(tokenIds: IntArray): FloatArray =
+        logitsFromHidden(forwardLastHidden(tokenIds))
+
+    /**
+     * Trains the tied token embedding/output matrix with next-token cross entropy and Adam.
+     * Transformer attention/FFN weights remain frozen in this phone-friendly first trainer.
+     * This is genuine partial training, NOT full end-to-end Transformer backpropagation.
+     */
+    @Synchronized fun trainEmbeddingHead(
+        tokenIds: IntArray,
+        steps: Int = 100,
+        learningRate: Float = 0.003f
+    ): TrainingReport {
+        require(tokenIds.size >= 3) { "O‘qitish uchun kamida 3 ta token kerak." }
+        require(tokenIds.all { it in 0 until vocabularySize }) { "Korpusda noma’lum token bor." }
+        val count = steps.coerceIn(1, 2000)
+        val lr = learningRate.coerceIn(0.00001f, 0.02f)
+        val beta1 = 0.9f
+        val beta2 = 0.999f
+        val epsilon = 1e-8f
+        var lossTotal = 0.0
+        var used = 0
+        for (step in 0 until count) {
+            val targetIndex = 1 + (step % (tokenIds.size - 1))
+            val start = maxOf(0, targetIndex - contextLength)
+            val context = tokenIds.copyOfRange(start, targetIndex)
+            val target = tokenIds[targetIndex]
+            val hidden = forwardLastHidden(context)
+            val logits = logitsFromHidden(hidden)
+            var maxLogit = -Float.MAX_VALUE
+            for (value in logits) if (value > maxLogit) maxLogit = value
+            val probabilities = FloatArray(vocabularySize)
+            var denominator = 0.0
+            for (i in logits.indices) {
+                probabilities[i] = exp((logits[i] - maxLogit).toDouble()).toFloat()
+                denominator += probabilities[i]
+            }
+            val targetProbability = (probabilities[target] / denominator).coerceAtLeast(1e-12f)
+            lossTotal += -kotlin.math.ln(targetProbability.toDouble())
+            val stepNumber = optimizerSteps + 1
+            val correction1 = 1.0 - Math.pow(beta1.toDouble(), stepNumber.toDouble())
+            val correction2 = 1.0 - Math.pow(beta2.toDouble(), stepNumber.toDouble())
+            for (token in 0 until vocabularySize) {
+                val probability = (probabilities[token] / denominator).toFloat()
+                val error = probability - if (token == target) 1f else 0f
+                val base = token * D
+                for (d in 0 until D) {
+                    val index = base + d
+                    val gradient = error * hidden[d]
+                    adamM[index] = beta1 * adamM[index] + (1f - beta1) * gradient
+                    adamV[index] = beta2 * adamV[index] + (1f - beta2) * gradient * gradient
+                    val mHat = (adamM[index] / correction1).toFloat()
+                    val vHat = (adamV[index] / correction2).toFloat()
+                    embedding[index] -= lr * mHat / (sqrt(vHat) + epsilon)
+                }
+            }
+            optimizerSteps++
+            trainedTokens++
+            used++
+        }
+        loaded = true
+        return TrainingReport(used, trainedTokens, optimizerSteps, (lossTotal / used).toFloat())
     }
+
+    data class TrainingReport(
+        val steps: Int,
+        val totalTrainedTokens: Long,
+        val optimizerSteps: Long,
+        val averageLoss: Float
+    )
 
     @Synchronized fun generate(tokenIds: IntArray, maxNewTokens: Int = 32, temperature: Float = 0.8f): IntArray {
         val result = tokenIds.toMutableList()
@@ -197,7 +275,9 @@ class ArionTinyTransformer(
             blocks.forEach { b ->
                 listOf(b.wq,b.wk,b.wv,b.wo,b.w1,b.b1,b.w2,b.b2,b.ln1g,b.ln1b,b.ln2g,b.ln2b).forEach(::writeArray)
             }
-            writeArray(finalGamma); writeArray(finalBeta); out.flush()
+            writeArray(finalGamma); writeArray(finalBeta)
+            out.writeLong(trainedTokens); out.writeLong(optimizerSteps)
+            out.flush()
         }
         if (!temp.renameTo(modelFile)) {
             temp.delete()
@@ -229,6 +309,9 @@ class ArionTinyTransformer(
                 arrays.forEach { readArray(it.size).copyInto(it) }
             }
             readArray(D).copyInto(finalGamma); readArray(D).copyInto(finalBeta)
+            trainedTokens = input.readLong()
+            optimizerSteps = input.readLong()
+            require(trainedTokens >= 0 && optimizerSteps >= 0) { "O‘qitish hisoblagichlari noto‘g‘ri." }
             require(input.read() == -1) { "Checkpoint oxirida ortiqcha ma’lumot bor." }
             loaded = true
         }
