@@ -176,4 +176,50 @@ class ArionGradientMathTest {
         assertEquals(inputs[0].size, analytic.inputValueGradients[0].size)
     }
 
+
+    @Test
+    fun feedForwardBackwardMatchesFiniteDifferencesForInputsAndWeights() {
+        val input = floatArrayOf(0.2f, -0.5f, 0.8f)
+        val w1 = floatArrayOf(
+            0.2f, -0.1f, 0.4f,
+            -0.3f, 0.5f, 0.1f,
+            0.7f, -0.2f, 0.3f,
+            0.1f, 0.6f, -0.4f
+        )
+        val b1 = floatArrayOf(0.05f, -0.1f, 0.2f, 0.03f)
+        val w2 = floatArrayOf(
+            0.3f, -0.2f, 0.1f, 0.4f,
+            -0.5f, 0.7f, 0.2f, -0.1f
+        )
+        val b2 = floatArrayOf(0.02f, -0.04f)
+        val upstream = floatArrayOf(0.6f, -0.3f)
+        val (_, cache) = ArionGradientMath.feedForwardForward(input, w1, b1, 4, w2, b2)
+        val analytic = ArionGradientMath.feedForwardBackward(upstream, cache)
+        fun objective(x: FloatArray, first: FloatArray, firstBias: FloatArray,
+                      second: FloatArray, secondBias: FloatArray): Float {
+            val output = ArionGradientMath.feedForwardForward(
+                x, first, firstBias, 4, second, secondBias
+            ).first
+            return output.indices.sumOf { (output[it] * upstream[it]).toDouble() }.toFloat()
+        }
+        for (i in input.indices) {
+            val numeric = numericalGradient(input[i]) { candidate ->
+                objective(input.copyOf().also { it[i] = candidate }, w1, b1, w2, b2)
+            }
+            assertEquals("FFN dInput[$i]", numeric, analytic.inputGradient[i], 0.004f)
+        }
+        for (i in w1.indices) {
+            val numeric = numericalGradient(w1[i]) { candidate ->
+                objective(input, w1.copyOf().also { it[i] = candidate }, b1, w2, b2)
+            }
+            assertEquals("FFN dW1[$i]", numeric, analytic.firstWeightGradient[i], 0.004f)
+        }
+        for (i in w2.indices) {
+            val numeric = numericalGradient(w2[i]) { candidate ->
+                objective(input, w1, b1, w2.copyOf().also { it[i] = candidate }, b2)
+            }
+            assertEquals("FFN dW2[$i]", numeric, analytic.secondWeightGradient[i], 0.004f)
+        }
+    }
+
 }
