@@ -57,7 +57,7 @@ class MainActivity : Activity() {
     private var voicePaused = false
     private var agentMode = false
     private val agentCore = ArionAgentCore()
-    private val arionNeuralCore by lazy { ArionNeuralCore(File(filesDir, "arion_neural/arion-phone.arn")) }
+    private val arionBpeNeuralCore by lazy { ArionBpeNeuralCore(File(filesDir, "arion_neural/arion-phone-bpe.arn"), File(filesDir, "arion_neural/arion-tokenizer.bpe")) }
     private val arionTrainingCorpus by lazy { ArionTrainingCorpus(File(filesDir, "arion_neural/training")) }
     private var agentLedgerLoaded = false
     private var pendingTxtContent = ""
@@ -630,7 +630,7 @@ class MainActivity : Activity() {
     // 3.6: read-only research and local drafting now execute instead of merely being stored.
     // Messages, orders, money transfers, contracts and real trades are never submitted automatically.
     private fun executeAgentTask(task: AgentTask) {
-        if (!arionNeuralCore.isReady()) {
+        if (!arionBpeNeuralCore.isReady()) {
             addMessage("ARION", "Mahalliy agent topshiriqlarini bajarish uchun avval o‘z modelimizni o‘qiting.")
             return
         }
@@ -639,7 +639,7 @@ class MainActivity : Activity() {
             val completed = agentCore.execute(task.id, object : AgentActionExecutor {
                 override fun execute(action: AgentAction): String {
                     val prompt = "Sen ARIONning telefon ichidagi tajriba modelisan. Quyidagi vazifa uchun qisqa qoralama tuz. Faktlarni to‘qima; internetdan tekshirdim deb aytma.\nVazifa: ${action.title}\nTafsilot: ${action.details}\nNatija:"
-                    return arionNeuralCore.generate(prompt, 240)
+                    return arionBpeNeuralCore.generate(prompt, 240)
                 }
             })
             runOnUiThread {
@@ -1118,7 +1118,7 @@ class MainActivity : Activity() {
 
     private fun showDevelopmentDiagnostics() {
         val prefs = getSharedPreferences("arion_development", Context.MODE_PRIVATE)
-        val ownModelReady = arionNeuralCore.isReady()
+        val ownModelReady = arionBpeNeuralCore.isReady()
         val localServerReady = isLocalServerServiceRunning()
         val micReady = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val speechReady = SpeechRecognizer.isRecognitionAvailable(this)
@@ -1355,7 +1355,7 @@ class MainActivity : Activity() {
 
 
     private fun openLocalModelManager() {
-        val ownReady = arionNeuralCore.isReady()
+        val ownReady = arionBpeNeuralCore.isReady()
         val modelFile = File(filesDir, "arion_neural/arion-phone.arn")
         val corpus = arionTrainingCorpus.status()
         val tokenizerFile = File(filesDir, "arion_neural/arion-tokenizer.bpe")
@@ -1375,7 +1375,7 @@ class MainActivity : Activity() {
                     0 -> showOwnModelTrainingDialog()
                     1 -> {
                         val s = arionTrainingCorpus.status()
-                        val info = "Model: ${if (arionNeuralCore.isReady()) "o‘qitilgan" else "hali o‘qitilmagan"}\n" +
+                        val info = "Model: ${if (arionBpeNeuralCore.isReady()) "o‘qitilgan" else "hali o‘qitilmagan"}\n" +
                             "O‘quv hujjatlari: ${s.documents}\nSaqlangan matn: ${s.bytes} bayt\n" +
                             "Model fayli: ${if (modelFile.isFile) modelFile.length() else 0} bayt\n" +
                             "Barcha ma’lumotlar ilovaning ichki xotirasida."
@@ -1429,18 +1429,16 @@ class MainActivity : Activity() {
                 thread(name = "arion-own-training") {
                     val result = runCatching {
                         val trainText = arionTrainingCorpus.readTailUtf8(64 * 1024)
-                        // BPE lug‘ati korpusdan o‘rganiladi va telefonda saqlanadi.
-                        // RNN hozircha byte-level; BPE keyingi model yadrosiga tayyorlanmoqda.
                         val tokenizerPath = File(filesDir, "arion_neural/arion-tokenizer.bpe")
-                        val tokenizerResult = if (trainText.toByteArray(Charsets.UTF_8).size >= 512) {
-                            runCatching {
-                                ArionBpeTokenizer.train(trainText, 1024).save(tokenizerPath)
-                                "BPE lug‘ati saqlandi."
-                            }.getOrElse { "BPE yaratilmadi: ${it.message}" }
-                        } else {
-                            "BPE uchun 512 baytdan kam o‘quv matni."
+                        require(trainText.toByteArray(Charsets.UTF_8).size >= 512) {
+                            "BPE uchun kamida 512 bayt o‘quv matni kerak."
                         }
-                        arionNeuralCore.train(trainText, 1) + "\n" + tokenizerResult
+                        // Birinchi lug‘at kichik va telefon uchun cheklangan; keyingi o‘qitishlar
+                        // aynan shu lug‘atdan foydalanib model vaznlarini davom ettiradi.
+                        if (!tokenizerPath.isFile) {
+                            ArionBpeTokenizer.train(trainText.take(4000), 384).save(tokenizerPath)
+                        }
+                        arionBpeNeuralCore.train(trainText.take(12000), 1)
                     }
                     runOnUiThread {
                         status.text = ""
@@ -1459,7 +1457,7 @@ class MainActivity : Activity() {
 
     private fun askOwnNeuralBackend(question: String, speakAnswer: Boolean) {
         if (waitingForAnswer) return
-        if (!arionNeuralCore.isReady()) {
+        if (!arionBpeNeuralCore.isReady()) {
             addMessage("ARION", "Mening telefon ichidagi o‘z modelim hali o‘qitilmagan. Menyudan «ARION telefon modeli» bo‘limini ochib, o‘zingiz foydalanishga haqli bo‘lgan o‘zbekcha matn bilan modelni o‘qiting. Hozircha men tayyor AI xizmatiga ulanmayman.")
             return
         }
@@ -1474,7 +1472,7 @@ class MainActivity : Activity() {
                     if (memory.isNotBlank()) append("Xotira: ").append(memory).append("\n")
                     append("Suhbat: ").append(question).append("\nARION:")
                 }
-                arionNeuralCore.generate(prompt, 240).ifBlank { "Model hozircha javob yarata olmadi." }
+                arionBpeNeuralCore.generate(prompt, 240).ifBlank { "Model hozircha javob yarata olmadi." }
             }.getOrElse { "ARION o‘z modeli xabari: ${it.message ?: "noma’lum xato"}" }
             runOnUiThread {
                 waitingForAnswer = false
