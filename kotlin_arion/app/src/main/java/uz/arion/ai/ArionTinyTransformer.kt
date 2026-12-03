@@ -459,7 +459,7 @@ class ArionTinyTransformer(
     @Synchronized fun generate(tokenIds: IntArray, maxNewTokens: Int = 32, temperature: Float = 0.8f): IntArray {
         val result = tokenIds.toMutableList()
         val temp = temperature.coerceIn(0.1f, 2f)
-        repeat(maxNewTokens.coerceIn(1, 128)) {
+        for (step in 0 until maxNewTokens.coerceIn(1, 128)) {
             val logits = nextTokenLogits(result.toIntArray())
             val recentStart = maxOf(0, result.size - 32)
             val recentCounts = HashMap<Int, Int>()
