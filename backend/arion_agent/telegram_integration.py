@@ -98,7 +98,7 @@ async def _telegram(method: str, payload: dict[str, Any]) -> dict[str, Any]:
     except httpx.HTTPError as exc:
         status = exc.response.status_code if getattr(exc, "response", None) is not None else "unknown"
         logger.error("Telegram HTTP transport error; status=%s type=%s", status, type(exc).__name__)
-        raise HTTPException(502, "Telegram bilan bog‘lanishda xatolik")
+        raise HTTPException(502, "Telegram bilan bog‘lanishda xatolik") from None
 
 
 async def _send(chat_id: int, text: str) -> None:
@@ -270,5 +270,5 @@ async def register_webhook_on_startup() -> dict[str, Any]:
         return {"ok": True, "registered": registered}
     except Exception as exc:
         # Startup must not be blocked by a temporary Telegram API outage.
-        logger.exception("Telegram webhook registration failed: %s", type(exc).__name__)
+        logger.error("Telegram webhook registration failed: %s", type(exc).__name__)
         return {"ok": False, "reason": type(exc).__name__}
