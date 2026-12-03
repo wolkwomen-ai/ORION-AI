@@ -1507,7 +1507,13 @@ class MainActivity : Activity() {
                     else append("Saqlangan o‘quv matnlaridan mos parcha topilmadi. Umumiy taxminni fakt deb ko‘rsatma.\n")
                     append("Savol: ").append(question).append("\nARION JAVOBI:")
                 }
-                arionBpeNeuralCore.generate(prompt, 240).ifBlank { "Model hozircha javob yarata olmadi." }
+                val generated = arionBpeNeuralCore.generate(prompt, 240)
+                    .ifBlank { "Model hozircha javob yarata olmadi." }
+                if (sources.isNotBlank()) {
+                    "ARION o‘quv xotirasidan topilgan parcha (manba matni):\\n$sources\\nModelning izohi (tajribaviy):\\n$generated"
+                } else {
+                    generated
+                }
             }.getOrElse { "ARION o‘z modeli xabari: ${it.message ?: "noma’lum xato"}" }
             runOnUiThread {
                 waitingForAnswer = false
