@@ -46,7 +46,15 @@ class ArionLocalServerService : Service() {
         startForeground(NOTIFICATION_ID, buildNotification())
         if (localServer == null) {
             val core = ArionBpeNeuralCore(File(filesDir, "arion_neural/arion-phone-bpe.arn"), File(filesDir, "arion_neural/arion-tokenizer.bpe"))
-            val server = ArionLocalHttpServer(core)
+            val tokenizerFile = File(filesDir, "arion_neural/arion-tokenizer.bpe")
+            val transformerFile = File(filesDir, "arion_neural/arion-transformer.arn")
+            val tokenizer = runCatching {
+                if (tokenizerFile.isFile && transformerFile.isFile) ArionBpeTokenizer.load(tokenizerFile) else null
+            }.getOrNull()
+            val transformer = if (tokenizer != null) runCatching {
+                ArionTinyTransformer(transformerFile, tokenizerFile, tokenizer.vocabularySize, 64)
+            }.getOrNull() else null
+            val server = ArionLocalHttpServer(core, transformer = transformer, tokenizer = tokenizer)
             localServer = server
             server.start()
             thread(name = "arion-server-health-check", isDaemon = true) {
