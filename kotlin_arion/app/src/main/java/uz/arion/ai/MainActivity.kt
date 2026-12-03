@@ -532,14 +532,14 @@ class MainActivity : Activity() {
             Ko‘nikmalar: ${profile.optString("skills", "ko‘rsatilmagan")}
             Kunlik vaqt: ${profile.optString("hours_per_day", "ko‘rsatilmagan")} soat
             Boshlang‘ich budjet: ${profile.optString("budget_uzs", "0")} so‘m.
-            Internetdan real mijozlar, bozor talabi, platforma qoidalari, O‘zbekistondan foydalanish va to‘lov olish yo‘llarini tekshir.
+            Hozir internetga ulanmagansan. Real mijozlar, bugungi bozor talabi, platforma qoidalari yoki to‘lov imkoniyatlarini tekshirilgan deb ko‘rsatma. Faqat umumiy bilim asosida biznes g‘oyasi, xizmat namunasi va bajariladigan reja tuz. Noma’lum narx va foydani taxmin deb belgilab, manba yoki havolani to‘qima.
             Natijada: 1) eng yaxshi 2 biznes modeli; 2) birinchi sotiladigan aniq xizmat yoki raqamli mahsulot; 3) 7 kunlik bajariladigan reja; 4) mijoz topish uchun platformalar va to‘g‘ridan-to‘g‘ri manbalar; 5) tayyor reklama matni va mijozga yuboriladigan xabar qoralamasi; 6) xarajat, narx va ehtimoliy foyda taxminlarini alohida ko‘rsat; 7) pulni O‘zbekistonda qonuniy olish variantlari.
-            Faqat tekshirilgan manbalarga tayangan holda yoz. Daromadni kafolatlama. Brend taxallusidan ommaviy marketingda foydalanish mumkin, lekin shartnoma, KYC, bank va soliq talablarida haqiqiy ma’lumot ishlatilishi shart.
+            Bu javob internetdan tekshirilmagan dastlabki loyiha ekanini aniq yoz. Platforma qoidalari, bozor talabi, mijozlar va to‘lov yo‘llarini keyin rasmiy manbalardan tekshirish kerak. Havolalarni to‘qima. Daromadni kafolatlama. Brend taxallusidan ommaviy marketingda foydalanish mumkin, lekin shartnoma, KYC, bank va soliq talablarida haqiqiy ma’lumot ishlatilishi shart.
             ARION hozircha akkaunt ochmaydi, mijozlarga xabar yubormaydi, buyurtma qabul qilmaydi, pul sarflamaydi, pul o‘tkazmaydi va savdo qilmaydi. Bular uchun alohida foydalanuvchi tasdig‘i talab qilinadi. Avval eng kam xarajatli, amalda boshlash mumkin bo‘lgan yo‘lni tanla.
-            Javobni sodda o‘zbek tilida, aniq havolalar va birinchi bajariladigan qadam bilan ber.
+            Javobni sodda o‘zbek tilida, tekshirilmagan faktlarni alohida belgilab va birinchi bajariladigan qadam bilan ber.
         """.trimIndent()
         addMessage("Siz", "ARION, ${profile.optString("brand_alias")} brendi uchun daromad loyihasini boshlash.")
-        status.text = "Biznes imkoniyatlari tekshirilmoqda…"
+        status.text = "Mahalliy model biznes rejasini tuzyapti… "
         askBackend(prompt, true)
     }
 
@@ -555,8 +555,7 @@ class MainActivity : Activity() {
         }
     }
 
-    // ARION 3.5: internetdan qonuniy daromad yo‘nalishlarini real vaqtda tadqiq qilish.
-    // Natijalar manbalar bilan tekshiriladi; ilova o‘zi akkaunt ochmaydi yoki pul ishlamaydi.
+    // Mahalliy model daromad g‘oyalarini umumiy bilim asosida tahlil qiladi; internet qidiruvi yo‘q.
     private fun openIncomeOpportunities() {
         val choices = arrayOf(
             "Mikro-topshiriqlar va AI ma’lumot ishlari",
@@ -574,18 +573,18 @@ class MainActivity : Activity() {
                 val prompt = """
                     Quyidagi yo‘nalish bo‘yicha O‘zbekistonda boshlash mumkin bo‘lgan daromad g‘oyalarini umumiy bilim asosida tahlil qil: $scope.
                     Hozir internetga ulanmagansan. Shuning uchun platformalarning bugungi holati, to‘lovlari yoki O‘zbekistondan qabul qilishini tasdiqlama. Har bir variant uchun:
-                    1) platforma va rasmiy sayt manzili;
+                    1) platforma nomi; URLni bilmasang, manzilni to‘qima;
                     2) qanday topshiriq bajariladi va haq qanday hisoblanadi;
                     3) O‘zbekistondan ro‘yxatdan o‘tish/ishlash mumkinmi;
                     4) pul yechish usullari, minimal limit va mavjud cheklovlar;
                     5) real to‘lov dalili yoki rasmiy tarif bormi;
                     6) xavf, firibgarlik belgilari va foydalanuvchi bajarishi kerak bo‘lgan birinchi qadam.
-                    3 ta ehtimoliy variant taklif qil. Ularni tekshirilgan deb atama; amaldagi to‘lov va O‘zbekistonda ishlash shartlarini internet orqali keyin tekshirish zarurligini yoz. Oldindan depozit talab qiladigan shubhali takliflarni chiqarib tashla. Soxta akkaunt, CAPTCHA, KYC yoki platforma qoidalarini chetlab o‘tishni tavsiya qilma.
+                    3 ta ehtimoliy variant taklif qil. URL yoki to‘lov shartlarini to‘qima. Ularni tekshirilgan deb atama; amaldagi to‘lov va O‘zbekistonda ishlash shartlarini internet orqali keyin tekshirish zarurligini yoz. Oldindan depozit talab qiladigan shubhali takliflarni chiqarib tashla. Soxta akkaunt, CAPTCHA, KYC yoki platforma qoidalarini chetlab o‘tishni tavsiya qilma.
                     Kripto bo‘yicha faqat bozor ma’lumoti, xavf va demo/paper tradingni tushuntir; real savdo, depozit yoki pul o‘tkazma qilma. Hech qanday platformaga Sardor nomidan ro‘yxatdan o‘tma yoki xabar yuborma.
                     Javobni o‘zbek tilida, qisqa taqqoslash jadvali va manba havolalari bilan ber. Eng xavfsiz boshlang‘ich 1–2 variantni alohida tavsiya qil.
                 """.trimIndent()
                 addMessage("Siz", "Daromad imkoniyatlarini tekshir: $scope")
-                status.text = "Daromad imkoniyatlari internetdan tekshirilmoqda…"
+                status.text = "Mahalliy model daromad g‘oyalarini tahlil qilyapti… "
                 askBackend(prompt, true)
             }
             .setNegativeButton("YOPISH", null)
