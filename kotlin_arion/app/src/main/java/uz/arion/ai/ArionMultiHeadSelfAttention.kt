@@ -37,15 +37,8 @@ internal object ArionMultiHeadSelfAttention {
         val (q, qCache) = ArionSequenceLinear.forward(inputs, queryWeights, queryBias)
         val (k, kCache) = ArionSequenceLinear.forward(inputs, keyWeights, keyBias)
         val (v, vCache) = ArionSequenceLinear.forward(inputs, valueWeights, valueBias)
-        val (attended, attentionCache) = ArionGradientMath.causalSequenceAttentionForward(
-            Array(inputs.size) { t ->
-                FloatArray(dimension) { d -> q[t][d] + 0f }.also { row ->
-                    // Q is supplied as the query; K and V are stored in the attention cache below.
-                }
-            }, headCount
-        )
-        // Re-run the primitive with distinct Q/K/V projections. The sequence primitive's
-        // self-attention API assumes Q=K=V, so use per-position prefix attention explicitly.
+        // Q, K and V are separate learned projections. Build causal per-position
+        // attention caches so backward can accumulate gradients into shared K/V positions.
         val outputs = Array(inputs.size) { FloatArray(dimension) }
         val perPosition = Array(inputs.size) { t ->
             val prefixK = Array(t + 1) { k[it] }
