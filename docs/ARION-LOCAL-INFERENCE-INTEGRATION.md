@@ -47,11 +47,23 @@ Manba: https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md
 6. A17 qurilmada benchmark: model yuklash vaqti, RAM, token/sekund, harorat, batareya va uzoq sessiya barqarorligi.
 7. Faqat build va qurilma sinovlari o'tgach, APK versiyasini oshirish. Release signing key mavjudligi tasdiqlanmaguncha over-install APK tayyor deb aytilmaydi.
 
-## Hozirgi holat
+## Joriy kod holati (2026-12-03)
 
-- `ArionModelRuntime.kt` — runtime shartnomasi va model fayli tekshiruvining dastlabki skeleti mavjud.
-- Native llama.cpp kutubxonasi ARION APKga hali ulanmagan.
-- GGUF model og'irliklari hali tanlanmagan yoki ilovaga o'rnatilmagan.
-- APK build, qurilma testi va mustaqil lokal javob hali tasdiqlanmagan.
+- `ArionModelRuntime.kt` — runtime interfeysi va model fayli tekshiruvi mavjud.
+- `ArionLlamaCppRuntime.kt` — Kotlin runtime sinfi qo'shildi.
+- `app/src/main/cpp/CMakeLists.txt` — llama.cpp manbasini aniq commit `ff37ac728ed3f09440f090ae189f782d97297a6d` dan yig'ish sozlamasi qo'shildi.
+- `app/src/main/cpp/arion_llama_jni.cpp` — modelni yuklash, tokenlash va greedy token generation uchun JNI bridge qo'shildi.
+- `app/build.gradle` — ARM64 native CMake build konfiguratsiyasi qo'shildi.
+- `MainActivity.kt` — menyuga mahalliy model boshqaruvi, GGUF importi va mahalliy-only chat yo'li qo'shildi. Mahalliy-only rejim yoqilganda cloud AI kaliti so'ralmaydi; model yuklanmagan bo'lsa, xato aniq ko'rsatiladi.
+- `.github/workflows/arion-android-local-ai.yml` — Android debug build uchun CI workflow qo'shildi.
+
+## Hali bajarilmagan tekshiruvlar
+
+- CI workflow natijasi hali olinmagan; C++/Kotlin build muvaffaqiyati tasdiqlanmagan.
+- Native kutubxona A17 qurilmasida ishga tushgani tasdiqlanmagan.
+- GGUF model og'irliklari hali tanlanmagan yoki telefonga o'rnatilmagan.
+- Modelga xos chat template qo'llash hali to'liq ulanmagan; hozirgi JNI yo'li oddiy matn promptidan foydalanadi.
+- APK build, qurilma testi, tezlik/RAM/issiqlik sinovi va offline javob hali tasdiqlanmagan.
+- Bu kod hozircha ishlab chiqish branchida; 4.0.2 release branch yoki APKga kiritilmagan.
 
 Bu hujjat bajarilgan build yoki ishga tushgan model deb talqin qilinmasin.
