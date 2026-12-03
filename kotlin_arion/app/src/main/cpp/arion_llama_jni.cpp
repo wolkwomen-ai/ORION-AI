@@ -99,9 +99,10 @@ Java_uz_arion_ai_ArionLlamaEngine_nativeGenerate(
 
     auto sampler_params = llama_sampler_chain_default_params();
     llama_sampler* sampler = llama_sampler_chain_init(sampler_params);
+    llama_sampler_chain_add(sampler, llama_sampler_init_penalties(64, 1.12f, 0.0f, 0.0f));
     llama_sampler_chain_add(sampler, llama_sampler_init_top_k(40));
-    llama_sampler_chain_add(sampler, llama_sampler_init_top_p(0.90f, 1));
-    llama_sampler_chain_add(sampler, llama_sampler_init_temp(0.70f));
+    llama_sampler_chain_add(sampler, llama_sampler_init_top_p(0.88f, 1));
+    llama_sampler_chain_add(sampler, llama_sampler_init_temp(0.60f));
     llama_sampler_chain_add(sampler, llama_sampler_init_dist(42));
 
     std::string output;
