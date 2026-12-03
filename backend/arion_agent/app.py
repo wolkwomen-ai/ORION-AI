@@ -1006,3 +1006,8 @@ async def gumroad_ping(request: Request, token: str = ""):
             "sale_id": sale_id, "error_type": type(exc).__name__
         })
         raise HTTPException(502, "Gumroad savdosini tekshirishda xatolik")
+
+
+# Optional Telegram customer bot integration; existing ARION routes remain unchanged.
+from telegram_integration import router as telegram_router
+app.include_router(telegram_router)
