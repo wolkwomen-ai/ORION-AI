@@ -1489,10 +1489,6 @@ class MainActivity : Activity() {
 
     private fun askOwnNeuralBackend(question: String, speakAnswer: Boolean) {
         if (waitingForAnswer) return
-        if (!arionBpeNeuralCore.isReady()) {
-            addMessage("ARION", "Mening telefon ichidagi o‘z modelim hali o‘qitilmagan. Menyudan «ARION telefon modeli» bo‘limini ochib, o‘zingiz foydalanishga haqli bo‘lgan o‘zbekcha matn bilan modelni o‘qiting. Hozircha men tayyor AI xizmatiga ulanmayman.")
-            return
-        }
         waitingForAnswer = true
         status.text = "ARION o‘z telefon modelida ishlayapti…"
         thread(name = "arion-own-inference") {
@@ -1507,6 +1503,8 @@ class MainActivity : Activity() {
                     } else {
                         "ARIONNING SAQLANGAN MANBALARIDAN MOS PARCHALAR:\n$sources\n\nEslatma: bu manba matni, avtomatik tasdiqlangan javob emas."
                     }
+                } else if (!arionBpeNeuralCore.isReady()) {
+                    "Saqlangan manbalardan mos javob topilmadi. Telefon ichidagi ARION modeli hali o‘qitilmagan. Menyudan «ARION telefon modeli» bo‘limida o‘zingiz foydalanishga haqli bo‘lgan o‘zbekcha matnni qo‘shib, modelni o‘qiting."
                 } else {
                     val prompt = buildString {
                         append("O‘zbek tilida yoz. Ma’lumot yetarli bo‘lmasa, bilmasligingni ay.\n")
