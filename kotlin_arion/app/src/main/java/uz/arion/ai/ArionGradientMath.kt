@@ -292,4 +292,55 @@ internal object ArionGradientMath {
         return CausalSequenceAttentionBackward(queryGradients, keyGradients, valueGradients)
     }
 
+
+    data class FeedForwardCache(
+        val input: FloatArray,
+        val preActivation: FloatArray,
+        val activated: FloatArray,
+        val firstWeights: FloatArray,
+        val secondWeights: FloatArray
+    )
+    data class FeedForwardBackward(
+        val inputGradient: FloatArray,
+        val firstWeightGradient: FloatArray,
+        val firstBiasGradient: FloatArray,
+        val secondWeightGradient: FloatArray,
+        val secondBiasGradient: FloatArray
+    )
+
+    /** Two-linear-layer GELU feed-forward network used inside a Transformer block. */
+    fun feedForwardForward(
+        input: FloatArray,
+        firstWeights: FloatArray,
+        firstBias: FloatArray,
+        hiddenSize: Int,
+        secondWeights: FloatArray,
+        secondBias: FloatArray
+    ): Pair<FloatArray, FeedForwardCache> {
+        require(firstWeights.size == hiddenSize * input.size && firstBias.size == hiddenSize)
+        require(secondWeights.size == secondBias.size * hiddenSize)
+        val preActivation = linearForward(input, firstWeights, firstBias, hiddenSize)
+        val activated = FloatArray(hiddenSize) { geluForward(preActivation[it]) }
+        val output = linearForward(activated, secondWeights, secondBias, secondBias.size)
+        return output to FeedForwardCache(
+            input.copyOf(), preActivation, activated,
+            firstWeights.copyOf(), secondWeights.copyOf()
+        )
+    }
+
+    fun feedForwardBackward(
+        outputGradient: FloatArray,
+        cache: FeedForwardCache
+    ): FeedForwardBackward {
+        val second = linearBackward(cache.activated, cache.secondWeights, outputGradient)
+        val activationGradient = FloatArray(cache.preActivation.size) { i ->
+            second.inputGradient[i] * geluDerivative(cache.preActivation[i])
+        }
+        val first = linearBackward(cache.input, cache.firstWeights, activationGradient)
+        return FeedForwardBackward(
+            first.inputGradient, first.weightGradient, first.biasGradient,
+            second.weightGradient, second.biasGradient
+        )
+    }
+
 }
