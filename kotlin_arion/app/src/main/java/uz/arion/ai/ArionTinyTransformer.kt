@@ -62,6 +62,8 @@ class ArionTinyTransformer(
     }
 
     @Synchronized fun isReady(): Boolean = loaded
+    @Synchronized fun isTrained(): Boolean = trainedTokens > 0
+    @Synchronized fun trainedTokenCount(): Long = trainedTokens
     fun modelDescription(): String =
         "Decoder-only Transformer: $BLOCKS blok, $HEADS bosh, d=$D, FFN=$FF, context=$contextLength. " +
             if (trainedTokens > 0) "Qisman o‘qitilgan: $trainedTokens token; attention/FFN vaznlari muzlatilgan."
