@@ -69,6 +69,7 @@ class MainActivity : Activity() {
     private var agentMode = false
     private val agentCore = ArionAgentCore()
     private val localModelRuntime by lazy { ArionLlamaCppRuntime() }
+    private val arionNeuralCore by lazy { ArionNeuralCore(File(filesDir, "arion_neural/arion-phone.arn")) }
     private val localModelFile by lazy {
         File(File(filesDir, "arion_models"), ArionModelStore.DEFAULT_MODEL_FILE)
     }
@@ -2048,22 +2049,78 @@ class MainActivity : Activity() {
     }
 
     private fun openLocalModelManager() {
-        val mode = getSharedPreferences("arion_local_ai", Context.MODE_PRIVATE).getBoolean("local_only", false)
-        val file = localModelFile
-        val state = localModelRuntime.state()
-        val summary = "Model fayli: " + (if (file.isFile) "${file.length() / (1024L * 1024L)} MB" else "tanlanmagan") +
-            "\nHolati: ${state.status}\nMahalliy-only: ${if (mode) "yoqilgan" else "o‘chiq"}" +
-            "\n\n70B model 6 GB RAMli A17 da ishlamaydi. Telefon uchun mos quantized GGUF fayli kerak."
-        val actions = arrayOf("GGUF modelini tanlash", "Modelni yuklash", if (mode) "Mahalliy-only rejimni o‘chirish" else "Mahalliy-only rejimni yoqish", "Modelni bo‘shatish")
-        android.app.AlertDialog.Builder(this).setTitle("ARION TELEFON MODELI").setMessage(summary)
-            .setItems(actions) { _, which ->
+        val ownReady = arionNeuralCore.isReady()
+        val legacyFile = localModelFile
+        val summary = "ARION o‘z modeli: ${if (ownReady) "o‘qitilgan" else "hali o‘qitilmagan"}" +
+            "\nO‘z model fayli: ${if (File(filesDir, "arion_neural/arion-phone.arn").isFile) "saqlangan" else "yo‘q"}" +
+            "\nMahalliy server: 127.0.0.1:18765 (ilova ishlaganda)" +
+            "\nEski GGUF tajribasi: ${if (legacyFile.isFile) "fayl bor" else "ishlatilmayapti"}" +
+            "\n\nYangi ARION modeli byte-darajali kichik neyron tarmoq. Hozir tajriba bosqichida; kuchli suhbat modeli emas."
+        val actions = arrayOf(
+            "O‘z modelimizni o‘qitish",
+            "O‘z modelimiz holati",
+            "Eski GGUF modelini tanlash",
+            "Eski GGUF modelini yuklash",
+            "Eski GGUF modelini bo‘shatish"
+        )
+        android.app.AlertDialog.Builder(this).setTitle("ARION — TELEFON ICHIDAGI TIZIM")
+            .setMessage(summary).setItems(actions) { _, which ->
                 when (which) {
-                    0 -> startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "*/*" }, 8501)
-                    1 -> loadLocalModel()
-                    2 -> getSharedPreferences("arion_local_ai", Context.MODE_PRIVATE).edit().putBoolean("local_only", !mode).apply()
-                    3 -> thread { try { localModelRuntime.close() } catch (_: Exception) {} }
+                    0 -> showOwnModelTrainingDialog()
+                    1 -> {
+                        val info = if (arionNeuralCore.isReady()) "ARION o‘z modeli yuklangan va tayyor." else "Model hali o‘qitilmagan."
+                        android.app.AlertDialog.Builder(this).setTitle("O‘Z MODELIMIZ").setMessage(info)
+                            .setPositiveButton("YOPISH", null).show()
+                    }
+                    2 -> startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "*/*" }, 8501)
+                    3 -> loadLocalModel()
+                    4 -> thread { try { localModelRuntime.close() } catch (_: Exception) {} }
                 }
             }.setNegativeButton("YOPISH", null).show()
+    }
+
+    private fun showOwnModelTrainingDialog() {
+        val editor = EditText(this).apply {
+            hint = "Bu yerga o‘zbekcha matn joylang. Yaxshisi savol-javob ko‘rinishidagi, sifatli va o‘zingiz foydalanishga haqli bo‘lgan matn. Kamida 300 bayt."
+            minLines = 8
+            maxLines = 14
+            gravity = Gravity.TOP
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setTextSize(14f)
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), dp(4))
+            addView(TextView(this@MainActivity).apply {
+                text = "Matn telefonda qayta ishlanadi. Internetga yuborilmaydi. Hozirgi kichik tajriba modeli faqat matn davom ettirishni o‘rganadi; ChatGPT darajasidagi tushunish hali yo‘q."
+                textSize = 12f
+                setTextColor(Color.DKGRAY)
+            })
+            addView(editor, LinearLayout.LayoutParams(-1, dp(220)))
+        }
+        val dialog = android.app.AlertDialog.Builder(this).setTitle("ARION — O‘Z MODELINI O‘QITISH")
+            .setView(box).setPositiveButton("O‘QITISH", null).setNegativeButton("BEKOR", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val trainingText = editor.text.toString()
+                if (trainingText.toByteArray(Charsets.UTF_8).size < 300) {
+                    editor.error = "Kamida 300 bayt matn kiriting"
+                    return@setOnClickListener
+                }
+                dialog.dismiss()
+                status.text = "ARION o‘z neyron modelini telefonda o‘qityapti…"
+                thread(name = "arion-own-training") {
+                    val result = runCatching { arionNeuralCore.train(trainingText, 3) }
+                    runOnUiThread {
+                        status.text = ""
+                        val message = result.getOrElse { "O‘qitish xatosi: ${it.message}" }
+                        android.app.AlertDialog.Builder(this).setTitle("ARION O‘QITISH NATIJASI")
+                            .setMessage(message).setPositiveButton("YOPISH", null).show()
+                    }
+                }
+            }
+        }
+        dialog.show()
     }
 
     private fun handleLocalModelResult(resultCode: Int, data: Intent?) {
@@ -2108,8 +2165,40 @@ class MainActivity : Activity() {
             runOnUiThread { waitingForAnswer = false; status.text = ""; addMessage("ARION", answer); if (speakAnswer) speak(speechFriendlyText(answer)) else if (liveMode) resumeLiveListening() }
         }
     }
+    private fun askOwnNeuralBackend(question: String, speakAnswer: Boolean) {
+        if (waitingForAnswer) return
+        if (!arionNeuralCore.isReady()) {
+            addMessage("ARION", "Mening telefon ichidagi o‘z modelim hali o‘qitilmagan. Menyudan «ARION telefon modeli» bo‘limini ochib, o‘zingiz foydalanishga haqli bo‘lgan o‘zbekcha matn bilan modelni o‘qiting. Hozircha men tayyor AI xizmatiga ulanmayman.")
+            return
+        }
+        waitingForAnswer = true
+        status.text = "ARION o‘z telefon modelida ishlayapti…"
+        thread(name = "arion-own-inference") {
+            val answer = runCatching {
+                val memory = getSharedPreferences("arion_memory", Context.MODE_PRIVATE)
+                    .getString("notes", "").orEmpty().take(1000)
+                val prompt = buildString {
+                    append("O‘zbek tilida yoz.\n")
+                    if (memory.isNotBlank()) append("Xotira: ").append(memory).append("\n")
+                    append("Suhbat: ").append(question).append("\nARION:")
+                }
+                arionNeuralCore.generate(prompt, 240).ifBlank { "Model hozircha javob yarata olmadi." }
+            }.getOrElse { "ARION o‘z modeli xabari: ${it.message ?: "noma’lum xato"}" }
+            runOnUiThread {
+                waitingForAnswer = false
+                status.text = ""
+                addMessage("ARION", answer)
+                if (speakAnswer) speak(speechFriendlyText(answer))
+                else if (liveMode) resumeLiveListening()
+            }
+        }
+    }
+
     private fun askBackend(question: String, speakAnswer: Boolean) {
         if (handleDeviceCommand(question)) return
+        // Independent branch: do not call Groq, OpenRouter or a cloud AI fallback.
+        askOwnNeuralBackend(question, speakAnswer)
+        return
         val localOnly = getSharedPreferences("arion_local_ai", Context.MODE_PRIVATE)
             .getBoolean("local_only", false)
         if (localOnly || localModelRuntime.state().status == ArionModelStatus.LOADED) {
