@@ -28,6 +28,25 @@ Mavjud ARION 4.0.2 saqlanadi. Ish faqat `arion-independent-5.0` branchida olib b
 - Extractive qidiruv ham faqat kalit so'zlar mosligiga tayanadi; u faktlarni mustaqil tekshirmaydi, semantik embedding emas va noto'g'ri moslikni butunlay bartaraf etmaydi.
 - Korpus limiti, bo'laklash va qidiruv hali yirik bilim bazasi uchun mo'ljallanmagan.
 
+## Keyingi model bosqichi: kichik decoder-only Transformer (reja, hali kod emas)
+
+RNNni shunchaki "Transformer" deb qayta nomlash mumkin emas. Keyingi model alohida ArionTinyTransformer.kt komponenti sifatida, avvalgi RNN checkpointlarini buzmasdan ishlab chiqiladi.
+
+Dastlabki A17 uchun ehtiyotkor konfiguratsiya:
+- Tokenizer: mavjud BPE; checkpoint tokenizer SHA-256 bilan bog'lanadi.
+- Lug'at: dastlab 384 token; mavjud tokenizer fayli o'zgartirilmaydi.
+- Kontekst oynasi: 64 token; modeldan uzunroq kontekst so'ralganda aniq kesiladi.
+- Decoder bloklari: 2 ta, har birida 2-head causal self-attention, residual ulanish, LayerNorm va GELU feed-forward.
+- Yashirin o'lcham: 32; feed-forward o'lchami: 64.
+- Token embedding va chiqish projection vaznlari weight tying bilan bo'lishiladi; pozitsion embedding alohida.
+- FP32 vaznlar taxminan 0.13 MiB atrofida bo'ladi; optimizer holati va vaqtinchalik aktivatsiyalar qo'shimcha RAM talab qiladi. Bu hisob faqat parametr o'lchami, ish tezligi yoki sifat kafolati emas.
+- O'qitish: causal next-token cross-entropy, to'liq backpropagation, Adam yoki AdamW, gradient clipping, mini-batch/ketma-ketlik chegaralari, loss monitoring va atomik checkpoint.
+- Checkpoint alohida magic/version, konfiguratsiya va tokenizer hashini saqlaydi; RNN faylini hech qachon ustidan yozmaydi.
+
+Qabul mezonlari: causal mask kelajak tokenlarini ko'rmasligi unit test bilan isbotlanadi; loss kichik sun'iy korpusda kamayishi kerak; save/load natijasi bir xil logits berishi kerak; tokenizer mos kelmasa yuklash rad etiladi; A17 benchmarkida RAM, vaqt, qizish va batareya o'lchanadi. Ushbu mezonlar bajarilmaguncha Transformer mavjud yoki APKga qo'shilgan deb aytilmaydi.
+
+Muhim sifat cheklovi: kichik modelni noldan o'qitish arxitekturani o'zimiz nazorat qilish imkonini beradi, lekin 2 MiB korpus bilan ChatGPT darajasidagi bilim va mantiqni bermaydi. Dataset sifati, hajmi va undan foydalanish huquqi model natijasini keskin belgilaydi.
+
 ## Lokal server
 - `ArionLocalHttpServer.kt` faqat `127.0.0.1:18765` ga bind qiladi.
 - Endpointlar: `GET /health`, `GET /model/status`, `POST /generate`.
