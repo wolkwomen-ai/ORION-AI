@@ -1390,12 +1390,11 @@ class MainActivity : Activity() {
                 val tf = File(filesDir, "arion_neural/arion-transformer.arn")
                 val tok = ArionBpeTokenizer.load(tokenizerFile)
                 val model = ArionTinyTransformer(tf, tokenizerFile, tok.vocabularySize, 64)
-                if (model.isTrained()) "qisman o‘qitilgan (${model.trainedTokenCount()} token)"
-                else "hali o‘qitilmagan"
+                model.modelDescription()
             }.getOrDefault("hali tayyorlanmagan") +
             "\nMahalliy server: ${if (isLocalServerServiceRunning()) "ishlayapti" else "to‘xtagan"}" +
             "\nManzil: http://127.0.0.1:18765" +
-            "\n\nRNN va qisman o‘qitiladigan kichik Transformer tajriba modellari; to‘liq suhbat modeli emas. O‘quv matnlari telefonning shaxsiy xotirasida qoladi."
+            "\n\nTransformer endi butun blok bo‘yicha tajribaviy backpropagation va Adam bilan o‘qitiladi. Bu hali katta, sifatli suhbat modeli emas; o‘quv matnlari telefonning shaxsiy xotirasida qoladi."
         val actions = arrayOf("O‘quv matnini qo‘shish va o‘qitish", "Model va o‘quv xotirasi holati", "Mahalliy serverni qayta ishga tushirish", "O‘quv matnlarini tozalash")
         android.app.AlertDialog.Builder(this).setTitle("ARION — TELEFON ICHIDAGI TIZIM")
             .setMessage(summary).setItems(actions) { _, which ->
@@ -1435,7 +1434,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(8), dp(18), dp(4))
             addView(TextView(this@MainActivity).apply {
-                text = "Matnni shu yerga yozing yoki telefon xotirasidan TXT fayl import qiling. Matn ARIONning ichki xotirasiga saqlanadi; keyin model o‘qitiladi. Hozirgi model kichik tajribaviy RNN, kuchli suhbat AI emas."
+                text = "Matnni shu yerga yozing yoki telefon xotirasidan TXT fayl import qiling. Matn ARIONning ichki xotirasiga saqlanadi. Kichik Transformer token embedding, attention, FFN va normalizatsiya qatlamlari bilan birga tajribaviy tarzda o‘qitiladi; bu hali katta suhbat modeli emas."
                 textSize = 12f
                 setTextColor(Color.DKGRAY)
             })
@@ -1485,11 +1484,15 @@ class MainActivity : Activity() {
                         )
                         val tokenIds = tokenizer.encode(trainText.take(12000)).take(4096).toIntArray()
                         require(tokenIds.size >= 3) { "Transformer uchun tokenlar yetarli emas." }
-                        val transformerReport = transformer.trainOutputHead(tokenIds, 80, 0.003f)
+                        val transformerReport = transformer.trainFullModel(
+                            tokenIds, steps = 4, learningRate = 0.0003f
+                        )
                         transformer.save()
-                        "$rnnResult\nTransformer qisman o‘qitildi: ${transformerReport.steps} qadam, " +
+                        "$rnnResult\nTransformer to‘liq blok bo‘yicha o‘qitildi: ${transformerReport.steps} qadam, " +
+                            "${transformerReport.totalTrainedTokens} token, " +
                             "o‘rtacha loss ${"%.4f".format(java.util.Locale.US, transformerReport.averageLoss)}. " +
-                            "Faqat chiqish qatlami o‘qitildi; token embedding, attention, FFN va normalizatsiya qatlamlari muzlatilgan."
+                            "Embedding, pozitsion vaznlar, attention, FFN va normalizatsiya qatlamlariga gradient uzatildi; " +
+                            "natija tajribaviy, sifat hali alohida baholanishi kerak."
                     }
                     runOnUiThread {
                         status.text = ""
