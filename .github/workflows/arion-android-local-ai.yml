@@ -8,6 +8,12 @@ on:
     paths:
       - "kotlin_arion/**"
       - ".github/workflows/arion-android-local-ai.yml"
+  pull_request:
+    branches:
+      - arion-independent-5.0
+    paths:
+      - "kotlin_arion/**"
+      - ".github/workflows/arion-android-local-ai.yml"
   workflow_dispatch:
 
 jobs:
