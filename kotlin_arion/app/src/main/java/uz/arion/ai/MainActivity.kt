@@ -337,6 +337,7 @@ class MainActivity : Activity() {
         item("🧠", "O‘zini rivojlantirish") { openSelfDevelopment() }
         item("✦", "Agent rejimi") { toggleAgentMode() }
         item("🧠", "Mustaqil agent markazi") { openAgentCenter() }
+        item("📦", "Mahsulotlar va sotuv") { showCloudBusinessDashboard() }
         item("💰", "Daromad imkoniyatlari") { openIncomeOpportunities() }
         item("🕶", "Maxfiy brend va biznes profili") { openPrivateBusinessProfile() }
         item("🔐", "VPN sozlamalari") { openVpnSettings() }
@@ -414,6 +415,111 @@ class MainActivity : Activity() {
     }
 
 
+    // Bulutli biznes paneli: mahsulotlar, vazifalar, haqiqiy tushum va ulanish holati.
+    private fun showCloudBusinessDashboard() {
+        status.text = "ARION mahsulotlari va sotuv holati yuklanmoqda…"
+        remoteAgentRequest("/v1/products") { productsOk, productsResponse ->
+            remoteAgentRequest("/v1/tasks") { tasksOk, tasksResponse ->
+                remoteAgentRequest("/v1/wallet") { walletOk, walletResponse ->
+                    remoteAgentRequest("/v1/integrations/lemonsqueezy/status") { paymentOk, paymentResponse ->
+                        remoteAgentRequest("/v1/storage/status") { storageOk, storageResponse ->
+                            val out = StringBuilder()
+                            out.append("ARION — MAHSULOTLAR VA SOTUV HOLATI\n\n")
+
+                            if (productsOk) {
+                                val root = runCatching { JSONObject(productsResponse) }.getOrElse { JSONObject() }
+                                val items = root.optJSONArray("items") ?: org.json.JSONArray()
+                                out.append("MAHSULOTLAR: ").append(items.length()).append(" ta\n")
+                                for (i in 0 until minOf(items.length(), 8)) {
+                                    val item = items.optJSONObject(i) ?: continue
+                                    out.append("\n").append(i + 1).append(". ")
+                                        .append(item.optString("title", "Nomsiz mahsulot")).append("\n")
+                                    out.append("Holati: ").append(item.optString("status", "draft")).append("\n")
+                                    val price = item.optString("price_suggestion")
+                                    if (price.isNotBlank()) out.append("Sinov narxi: ").append(price).append("\n")
+                                    val listing = item.optString("listing_title")
+                                    if (listing.isNotBlank()) out.append("Sotuv sarlavhasi: ").append(listing).append("\n")
+                                    val description = item.optString("listing_description")
+                                    if (description.isNotBlank()) out.append(description.take(220)).append("\n")
+                                }
+                                if (items.length() == 0) out.append("Hozircha mahsulot yo‘q.\n")
+                            } else {
+                                out.append("Mahsulotlar olinmadi: ").append(productsResponse.take(180)).append("\n")
+                            }
+
+                            out.append("\nOXIRGI VAZIFALAR:\n")
+                            if (tasksOk) {
+                                val tasks = runCatching { org.json.JSONArray(tasksResponse) }
+                                    .getOrElse { org.json.JSONArray() }
+                                for (i in 0 until minOf(tasks.length(), 5)) {
+                                    val item = tasks.optJSONObject(i) ?: continue
+                                    out.append("• ").append(item.optString("title", "Vazifa"))
+                                        .append(" — ").append(item.optString("status", "noma’lum")).append("\n")
+                                }
+                                if (tasks.length() == 0) out.append("Vazifalar topilmadi.\n")
+                            } else {
+                                out.append("Vazifalar olinmadi: ").append(tasksResponse.take(180)).append("\n")
+                            }
+
+                            out.append("\nHAQIQIY HISOB:\n")
+                            if (walletOk) {
+                                val wallet = runCatching { JSONObject(walletResponse) }.getOrElse { JSONObject() }
+                                val balances = wallet.optJSONArray("balances") ?: org.json.JSONArray()
+                                if (balances.length() == 0) out.append("Qayd etilgan tushum: 0.\n")
+                                for (i in 0 until balances.length()) {
+                                    val row = balances.optJSONObject(i) ?: continue
+                                    out.append(row.optString("currency", ""))
+                                        .append(": jami tushum ")
+                                        .append(row.optLong("gross_received_minor", 0L) / 100.0)
+                                        .append("; yozuvlar: ")
+                                        .append(row.optInt("recorded_income_entries", 0)).append("\n")
+                                }
+                                out.append(wallet.optString("note")).append("\n")
+                            } else {
+                                out.append("Hisob olinmadi: ").append(walletResponse.take(180)).append("\n")
+                            }
+
+                            out.append("\nTO‘LOV TIZIMI:\n")
+                            if (paymentOk) {
+                                val payment = runCatching { JSONObject(paymentResponse) }.getOrElse { JSONObject() }
+                                out.append("Lemon Squeezy API kaliti: ")
+                                    .append(if (payment.optBoolean("api_key_configured")) "sozlangan" else "yo‘q").append("\n")
+                                out.append("Do‘kon ID: ")
+                                    .append(if (payment.optBoolean("store_id_configured")) "sozlangan" else "yo‘q").append("\n")
+                                out.append("Checkout yaratish: ")
+                                    .append(if (payment.optBoolean("checkout_creation_ready")) "texnik jihatdan tayyor" else "hali ulanmagan").append("\n")
+                                out.append(payment.optString("note")).append("\n")
+                            } else {
+                                out.append("To‘lov holati olinmadi: ").append(paymentResponse.take(180)).append("\n")
+                            }
+
+                            out.append("\nMA’LUMOTLARNI SAQLASH:\n")
+                            if (storageOk) {
+                                val storage = runCatching { JSONObject(storageResponse) }.getOrElse { JSONObject() }
+                                out.append("Doimiy disk: ")
+                                    .append(if (storage.optBoolean("persistent_disk_path")) "ulangan" else "ulanmagan").append("\n")
+                                val warning = storage.optString("warning")
+                                if (warning.isNotBlank() && warning != "null") out.append(warning).append("\n")
+                            } else {
+                                out.append("Saqlash holati olinmadi: ").append(storageResponse.take(180)).append("\n")
+                            }
+
+                            out.append("\nEslatma: qoralama mahsulot savdo emas. Checkout tayyorligi ham pul kelganini anglatmaydi. Bankka tushgan mablag‘ faqat tasdiqlangandan keyin daromad hisoblanadi.")
+                            val allOk = productsOk && tasksOk && walletOk && paymentOk && storageOk
+                            status.text = if (allOk) "ARION biznes paneli yangilandi" else "Ayrim ma’lumotlar olinmadi"
+                            android.app.AlertDialog.Builder(this@MainActivity)
+                                .setTitle("ARION — MAHSULOTLAR VA SOTUV")
+                                .setMessage(out.toString())
+                                .setPositiveButton("YANGILASH") { _, _ -> showCloudBusinessDashboard() }
+                                .setNegativeButton("YOPISH", null)
+                                .show()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // ARION 3.4: vazifalar va moliyaviy daftar uchun boshqaruv markazi.
     // Hozirgi versiyada agent faqat tadqiqot/reja/qoralama yaratadi; tashqi amallar yoqilmagan.
     private fun openAgentCenter() {
@@ -441,6 +547,7 @@ class MainActivity : Activity() {
         card("▶️  Mustaqil agentni ishga tushirish", "Saqlangan biznes profilingizni serverga yuboradi va birinchi siklni boshlaydi") { startRemoteAgent() }
         card("📡  Bulutli agent holati", "Oxirgi sikl, vazifalar va server holatini ko‘rish") { showRemoteAgentStatus() }
         card("📊  Kunlik haqiqiy hisobot", "Bajarilgan vazifalar, tayyor mahsulotlar va qayd qilingan pul") { showOwnerReport() }
+        card("📦  Mahsulotlar va sotuv holati", "Mahsulotlar, narx takliflari, to‘lov ulanishi va saqlash holati") { showCloudBusinessDashboard() }
         card("🕶  Maxfiy biznes profilini sozlash", "Ommaviy brend nomi va ish yo‘nalishini shifrlab saqlash") { openPrivateBusinessProfile() }
         card("＋  Yangi agent topshirig‘i", "Tadqiqot, xabar qoralamasi yoki buyurtma loyihasi") { showAgentTaskDialog() }
         card("📒  Daromad yoki xarajat kiritish", "Summalar telefonda saqlanadi") { showAgentLedgerDialog() }
