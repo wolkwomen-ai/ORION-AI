@@ -8,6 +8,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.IBinder
 import java.io.File
+import kotlin.concurrent.thread
 
 /**
  * Keeps ARION's loopback-only local HTTP endpoint alive independently of Activity recreation.
@@ -45,9 +46,23 @@ class ArionLocalServerService : Service() {
         startForeground(NOTIFICATION_ID, buildNotification())
         if (localServer == null) {
             val core = ArionNeuralCore(File(filesDir, "arion_neural/arion-phone.arn"))
-            localServer = ArionLocalHttpServer(core).also { it.start() }
+            val server = ArionLocalHttpServer(core)
+            localServer = server
+            server.start()
+            thread(name = "arion-server-health-check", isDaemon = true) {
+                repeat(30) {
+                    if (localServer !== server) return@thread
+                    if (server.isRunning()) {
+                        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_RUNNING, true).apply()
+                        return@thread
+                    }
+                    Thread.sleep(100)
+                }
+                if (localServer === server) {
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_RUNNING, false).apply()
+                }
+            }
         }
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_RUNNING, true).apply()
         return START_STICKY
     }
 
