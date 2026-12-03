@@ -108,19 +108,24 @@ class ArionBpeTokenizer private constructor(
 
     fun decode(tokenIds: IntArray): String {
         val expanded = ArrayList<Int>()
-        fun expand(id: Int) {
-            if (id < BASE_VOCAB) {
-                require(id >= 0) { "Token ID manfiy bo‘lishi mumkin emas." }
-                expanded.add(id)
-            } else {
-                val mergeIndex = id - BASE_VOCAB
-                require(mergeIndex in merges.indices) { "Noma’lum token ID: $id" }
-                val pair = merges[mergeIndex]
-                expand(pair.first)
-                expand(pair.second)
+        val stack = ArrayDeque<Int>()
+        for (token in tokenIds) {
+            stack.addLast(token)
+            while (stack.isNotEmpty()) {
+                val id = stack.removeLast()
+                if (id < BASE_VOCAB) {
+                    require(id >= 0) { "Token ID manfiy bo‘lishi mumkin emas." }
+                    expanded.add(id)
+                } else {
+                    val mergeIndex = id - BASE_VOCAB
+                    require(mergeIndex in merges.indices) { "Noma’lum token ID: $id" }
+                    val pair = merges[mergeIndex]
+                    // LIFO: push right first so the left byte sequence is emitted first.
+                    stack.addLast(pair.second)
+                    stack.addLast(pair.first)
+                }
             }
         }
-        tokenIds.forEach(::expand)
         val bytes = ByteArray(expanded.size) { expanded[it].toByte() }
         return String(bytes, StandardCharsets.UTF_8)
     }
@@ -149,6 +154,4 @@ class ArionBpeTokenizer private constructor(
         if (backup.exists()) backup.delete()
     }
 
-    private fun unusedPairKey(left: Int, right: Int): Long =
-        (left.toLong() shl 32) or (right.toLong() and 0xffffffffL)
 }
