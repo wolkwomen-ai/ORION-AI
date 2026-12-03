@@ -91,9 +91,13 @@ async def _telegram(method: str, payload: dict[str, Any]) -> dict[str, Any]:
             response.raise_for_status()
             data = response.json()
         if not data.get("ok"):
-            raise HTTPException(502, "Telegram API so‘rovni qabul qilmadi")
+            description = str(data.get("description", "Telegram API rejected the request"))[:300]
+            logger.error("Telegram API rejected request: %s", description)
+            raise HTTPException(502, "Telegram API: " + description)
         return data
-    except httpx.HTTPError:
+    except httpx.HTTPError as exc:
+        status = exc.response.status_code if getattr(exc, "response", None) is not None else "unknown"
+        logger.error("Telegram HTTP transport error; status=%s type=%s", status, type(exc).__name__)
         raise HTTPException(502, "Telegram bilan bog‘lanishda xatolik")
 
 
