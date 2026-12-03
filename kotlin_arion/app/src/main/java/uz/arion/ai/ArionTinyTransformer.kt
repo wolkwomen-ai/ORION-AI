@@ -225,7 +225,7 @@ class ArionTinyTransformer(
                 val base = token * D
                 for (d in 0 until D) {
                     val index = base + d
-                    val gradient = error * hidden[d]
+                    val gradient = (error * hidden[d]).coerceIn(-1f, 1f)
                     adamM[index] = beta1 * adamM[index] + (1f - beta1) * gradient
                     adamV[index] = beta2 * adamV[index] + (1f - beta2) * gradient * gradient
                     val mHat = (adamM[index] / correction1).toFloat()
@@ -278,6 +278,7 @@ class ArionTinyTransformer(
                 listOf(b.wq,b.wk,b.wv,b.wo,b.w1,b.b1,b.w2,b.b2,b.ln1g,b.ln1b,b.ln2g,b.ln2b).forEach(::writeArray)
             }
             writeArray(finalGamma); writeArray(finalBeta)
+            writeArray(adamM); writeArray(adamV)
             out.writeLong(trainedTokens); out.writeLong(optimizerSteps)
             out.flush()
         }
@@ -311,6 +312,7 @@ class ArionTinyTransformer(
                 arrays.forEach { readArray(it.size).copyInto(it) }
             }
             readArray(D).copyInto(finalGamma); readArray(D).copyInto(finalBeta)
+            readArray(adamM.size).copyInto(adamM); readArray(adamV.size).copyInto(adamV)
             trainedTokens = input.readLong()
             optimizerSteps = input.readLong()
             require(trainedTokens >= 0 && optimizerSteps >= 0) { "O‘qitish hisoblagichlari noto‘g‘ri." }
