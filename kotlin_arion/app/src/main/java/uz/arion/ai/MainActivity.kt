@@ -1510,7 +1510,7 @@ class MainActivity : Activity() {
                 val generated = arionBpeNeuralCore.generate(prompt, 240)
                     .ifBlank { "Model hozircha javob yarata olmadi." }
                 if (sources.isNotBlank()) {
-                    "ARION o‘quv xotirasidan topilgan parcha (manba matni):\\n$sources\\nModelning izohi (tajribaviy):\\n$generated"
+                    "ARION o‘quv xotirasidan topilgan parcha (manba matni):\n$sources\nModelning izohi (tajribaviy):\n$generated"
                 } else {
                     generated
                 }
