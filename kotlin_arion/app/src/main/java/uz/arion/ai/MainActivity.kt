@@ -2085,7 +2085,8 @@ class MainActivity : Activity() {
 
     private fun askBackend(question: String, speakAnswer: Boolean) {
         if (handleDeviceCommand(question)) return
-        if (ArionLlamaEngine.isReady()) {
+        val useOfflineModel = ArionLlamaEngine.isReady() && !agentMode && !shouldSearchWeb(question, false)
+        if (useOfflineModel) {
             if (waitingForAnswer) return
             waitingForAnswer = true
             status.text = "ARION telefon ichidagi Qwen modelida javob tayyorlamoqda…"
