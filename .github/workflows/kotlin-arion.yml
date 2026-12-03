@@ -1,4 +1,4 @@
-name: ARION 4.0 Kotlin Android APK
+name: ARION 5.2.0 integrated Kotlin Android APK
 
 on:
   workflow_dispatch:
@@ -31,7 +31,10 @@ jobs:
           packages: platform-tools
 
       - name: Install Android SDK
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+
+      - name: Fetch llama.cpp source
+        run: git clone --depth 1 https://github.com/ggml-org/llama.cpp.git kotlin_arion/app/src/main/cpp/llama.cpp
 
       - name: Prepare persistent signing key
         env:
@@ -57,7 +60,7 @@ jobs:
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: ARION-4.0-AUTONOMOUS-AGENT-SIGNED-APK
+          name: ARION-5.2.0-FINAL-SIGNED-APK
           path: kotlin_arion/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 14
