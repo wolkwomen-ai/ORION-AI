@@ -405,9 +405,9 @@ class MainActivity : Activity() {
     private fun toggleAgentMode() {
         agentMode = !agentMode
         val message = if (agentMode) {
-            "Agent rejimi yoqildi. Murakkab topshiriqlar uchun rejim tanlandi."
+            "Mahalliy agent rejimi yoqildi. Bu tugma bulutli agentni ishga tushirmaydi."
         } else {
-            "Agent rejimi o'chirildi."
+            "Mahalliy agent rejimi o'chirildi."
         }
         status.text = message
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
@@ -583,10 +583,22 @@ class MainActivity : Activity() {
             } else {
                 status.text = "Mustaqil agent ishga tushmoqda…"
                 remoteAgentRequest("/v1/agent/start", "POST", JSONObject()) { started, result ->
-                    status.text = if (started) "Bulutli agent faol" else "Agent ishga tushmadi"
-                    addMessage("ARION", if (started)
-                        "Bulutli agent ishga tushdi. Birinchi tadqiqot sikli bajarildi yoki natija serverdan qaytdi.\n${result.take(2500)}"
-                    else "Agentni ishga tushirishda xato: ${result.take(500)}")
+                    if (!started) {
+                        status.text = "Agent ishga tushmadi"
+                        addMessage("ARION", "Agentni ishga tushirishda xato: ${result.take(500)}")
+                    } else {
+                        val responseJson = runCatching { JSONObject(result) }.getOrElse { JSONObject() }
+                        val cycle = responseJson.optJSONObject("first_cycle") ?: JSONObject()
+                        val cycleStatus = cycle.optString("status", "unknown")
+                        val cycleMessage = when (cycleStatus) {
+                            "completed" -> "Birinchi sikl HAQIQATAN bajarildi. Vazifa va mahsulot server bazasiga yozildi."
+                            "already_running" -> "Agent allaqachon ishlayotgan siklga ega. Yangi natija hali tasdiqlanmadi."
+                            "paused" -> "Server javob berdi, lekin agent pauzada. Sikl bajarilmadi."
+                            else -> "Server agentni faollashtirdi, ammo sikl yakunlangani tasdiqlanmadi."
+                        }
+                        status.text = if (cycleStatus == "completed") "Sikl bajarildi" else "Agent faol — natija kutilmoqda"
+                        addMessage("ARION", "${cycleMessage}\nSikl holati: ${cycleStatus}\nVazifa ID: ${cycle.optString("task_id", "hali yo‘q")}\n\n${result.take(2200)}")
+                    }
                 }
             }
         }
