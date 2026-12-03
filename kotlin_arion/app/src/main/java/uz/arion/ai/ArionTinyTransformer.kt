@@ -214,7 +214,7 @@ class ArionTinyTransformer(
                 probabilities[i] = exp((logits[i] - maxLogit).toDouble()).toFloat()
                 denominator += probabilities[i]
             }
-            val targetProbability = (probabilities[target] / denominator).coerceAtLeast(1e-12f)
+            val targetProbability = (probabilities[target] / denominator).coerceAtLeast(1e-12)
             lossTotal += -kotlin.math.ln(targetProbability.toDouble())
             val stepNumber = optimizerSteps + 1
             val correction1 = 1.0 - Math.pow(beta1.toDouble(), stepNumber.toDouble())
