@@ -1483,16 +1483,26 @@ class MainActivity : Activity() {
                             transformerFile, tokenizerPath, tokenizer.vocabularySize, 64
                         )
                         val tokenIds = tokenizer.encode(trainText.take(12000)).take(4096).toIntArray()
-                        require(tokenIds.size >= 3) { "Transformer uchun tokenlar yetarli emas." }
+                        require(tokenIds.size >= 32) { "Transformer uchun kamida 32 ta token kerak." }
+                        // Keep the final 10% completely outside training and use it only
+                        // to check whether the model improves on unseen text.
+                        val splitAt = (tokenIds.size * 0.9f).toInt().coerceIn(16, tokenIds.size - 2)
+                        val trainingTokens = tokenIds.copyOfRange(0, splitAt)
+                        val validationTokens = tokenIds.copyOfRange(splitAt - 1, tokenIds.size)
+                        val validationBefore = transformer.averageNextTokenLoss(validationTokens)
                         val transformerReport = transformer.trainFullModel(
-                            tokenIds, steps = 4, learningRate = 0.0003f
+                            trainingTokens, steps = 32, learningRate = 0.0003f
                         )
+                        val validationAfter = transformer.averageNextTokenLoss(validationTokens)
                         transformer.save()
+                        val validationChange = if (validationAfter < validationBefore) "yaxshilandi"
+                            else if (validationAfter > validationBefore) "yomonlashdi" else "o‘zgarmadi"
                         "$rnnResult\nTransformer to‘liq blok bo‘yicha o‘qitildi: ${transformerReport.steps} qadam, " +
                             "${transformerReport.totalTrainedTokens} token, " +
-                            "o‘rtacha loss ${"%.4f".format(java.util.Locale.US, transformerReport.averageLoss)}. " +
-                            "Embedding, pozitsion vaznlar, attention, FFN va normalizatsiya qatlamlariga gradient uzatildi; " +
-                            "natija tajribaviy, sifat hali alohida baholanishi kerak."
+                            "o‘qitish loss ${"%.4f".format(java.util.Locale.US, transformerReport.averageLoss)}. " +
+                            "Alohida tekshiruv loss: ${"%.4f".format(java.util.Locale.US, validationBefore)} → " +
+                            "${"%.4f".format(java.util.Locale.US, validationAfter)} ($validationChange). " +
+                            "O‘qitish oynalari butun matn bo‘ylab tarqatildi. Bu kichik tajriba; sifat hali cheklangan."
                     }
                     runOnUiThread {
                         status.text = ""
