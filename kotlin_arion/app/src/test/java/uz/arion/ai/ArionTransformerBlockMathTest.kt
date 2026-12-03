@@ -15,7 +15,7 @@ class ArionTransformerBlockMathTest {
         val wv = FloatArray(16) { (it - 8) * 0.011f }
         val wo = FloatArray(16) { (it - 6) * 0.008f }
         val w1 = FloatArray(32) { (it - 15) * 0.004f }
-        val w2 = FloatArray(128) { (it - 63) * 0.002f }
+        val w2 = FloatArray(32) { (it - 63) * 0.002f }
         val g1 = FloatArray(4) { 1f + it * 0.02f }
         val b1 = FloatArray(4) { it * 0.01f }
         val g2 = FloatArray(4) { 1f - it * 0.015f }
