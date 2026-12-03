@@ -26,7 +26,7 @@ class ArionNeuralCore(private val modelFile: File) {
         private const val VOCAB = 256
         private const val HIDDEN = 24
         private const val SEQUENCE = 32
-        private const val MAX_TRAIN_BYTES = 8 * 1024
+        private const val MAX_TRAIN_BYTES = 64 * 1024
     }
 
     private val random = Random(20261203L)
@@ -61,8 +61,8 @@ class ArionNeuralCore(private val modelFile: File) {
     fun train(text: String, epochs: Int = 2): String {
         val bytes = text.toByteArray(StandardCharsets.UTF_8).take(MAX_TRAIN_BYTES).toByteArray()
         require(bytes.size >= 300) { "O‘qitish matni kamida 300 bayt bo‘lishi kerak. Ko‘proq o‘zbekcha matn kiriting." }
-        initialize()
-        val passes = epochs.coerceIn(1, 8)
+        if (!ready) initialize()
+        val passes = epochs.coerceIn(1, 3)
         val gwx = FloatArray(wx.size)
         val gwh = FloatArray(wh.size)
         val gwy = FloatArray(wy.size)
