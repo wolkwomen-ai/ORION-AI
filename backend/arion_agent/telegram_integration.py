@@ -5,12 +5,11 @@ prospects. Configure TELEGRAM_BOT_TOKEN and TELEGRAM_WEBHOOK_SECRET in Render.
 """
 from __future__ import annotations
 
-import hashlib
 import hmac
+import secrets
 import os
 import sqlite3
 from datetime import datetime, timezone
-from html import escape
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +19,7 @@ from fastapi import APIRouter, HTTPException, Request
 router = APIRouter()
 BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
 WEBHOOK_SECRET = os.getenv("TELEGRAM_WEBHOOK_SECRET", "").strip()
+API_TOKEN = os.getenv("ARION_API_TOKEN", "").strip()
 DB_PATH = os.getenv("ARION_DB_PATH", "./arion.sqlite3")
 
 WELCOME = (
@@ -117,6 +117,26 @@ async def telegram_status():
         "channel_publishing": False,
         "note": "Bot foydalanuvchi yozgandan keyin javob beradi. Ommaviy kanalga avtomatik post yuborish alohida ruxsat va kanal identifikatorini talab qiladi."
     }
+
+
+@router.post("/v1/integrations/telegram/register-webhook")
+async def telegram_register_webhook(request: Request):
+    """Register this Render endpoint with Telegram; requires the ARION owner token."""
+    auth = request.headers.get("Authorization", "")
+    supplied = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+    if not API_TOKEN or not secrets.compare_digest(supplied, API_TOKEN):
+        raise HTTPException(401, "ARION egasi ruxsati talab qilinadi")
+    if not BOT_TOKEN or not WEBHOOK_SECRET:
+        raise HTTPException(503, "TELEGRAM_BOT_TOKEN va TELEGRAM_WEBHOOK_SECRET sozlanmagan")
+    base = str(request.base_url).rstrip("/")
+    webhook_url = base + "/v1/integrations/telegram/webhook"
+    result = await _telegram("setWebhook", {
+        "url": webhook_url,
+        "secret_token": WEBHOOK_SECRET,
+        "allowed_updates": ["message", "inline_query"],
+        "drop_pending_updates": False
+    })
+    return {"ok": True, "webhook_url": webhook_url, "telegram_result": result.get("result")}
 
 
 @router.post("/v1/integrations/telegram/webhook")
