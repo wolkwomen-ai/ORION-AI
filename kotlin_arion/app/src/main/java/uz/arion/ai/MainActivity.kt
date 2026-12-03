@@ -1412,9 +1412,7 @@ class MainActivity : Activity() {
                 status.text = "ARION saqlangan bilimlar asosida o‘qiyapti…"
                 thread(name = "arion-own-training") {
                     val result = runCatching {
-                        val all = arionTrainingCorpus.readAll()
-                        val bytes = all.toByteArray(Charsets.UTF_8)
-                        val trainText = String(bytes.takeLast(64 * 1024).toByteArray(), Charsets.UTF_8)
+                        val trainText = arionTrainingCorpus.readTailUtf8(64 * 1024)
                         arionNeuralCore.train(trainText, 1)
                     }
                     runOnUiThread {
