@@ -238,3 +238,23 @@ async def telegram_webhook(request: Request):
             "Bu avtomatik tasdiqlangan buyurtma yoki to‘lov emas."
         )
     return {"ok": True}
+
+
+async def register_webhook_on_startup() -> dict[str, Any]:
+    """Register Telegram webhook automatically on Render startup; no owner token needed."""
+    if not BOT_TOKEN or not WEBHOOK_SECRET:
+        return {"ok": False, "reason": "Telegram token or webhook secret is not configured"}
+    base = os.getenv("RENDER_EXTERNAL_URL", "").strip().rstrip("/")
+    if not base:
+        return {"ok": False, "reason": "RENDER_EXTERNAL_URL is not available"}
+    try:
+        result = await _telegram("setWebhook", {
+            "url": base + "/v1/integrations/telegram/webhook",
+            "secret_token": WEBHOOK_SECRET,
+            "allowed_updates": ["message", "inline_query"],
+            "drop_pending_updates": False,
+        })
+        return {"ok": True, "registered": bool(result.get("result"))}
+    except Exception as exc:
+        # Startup must not be blocked by a temporary Telegram API outage.
+        return {"ok": False, "reason": type(exc).__name__}
