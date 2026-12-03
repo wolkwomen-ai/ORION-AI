@@ -47,6 +47,17 @@ class ArionTinyTransformerTest {
     }
 
     @Test
+    fun outputHeadTrainingReducesLossOnRepeatedTrainingSequence() {
+        val tokenizer = tokenizerFile()
+        val model = ArionTinyTransformer(File(temporaryFolder.root, "loss.arn"), tokenizer, 300, 16)
+        val tokens = intArrayOf(10, 11, 12, 13, 10, 11, 12, 13, 10, 11, 12, 13)
+        val before = model.averageNextTokenLoss(tokens)
+        model.trainOutputHead(tokens, steps = 400, learningRate = 0.003f)
+        val after = model.averageNextTokenLoss(tokens)
+        assertTrue("loss should fall: before=$before after=$after", after < before)
+    }
+
+    @Test
     fun tokenizerMismatchRejectsCheckpointAndReportsReason() {
         val tokenizer = tokenizerFile()
         val modelFile = File(temporaryFolder.root, "model.arn")
