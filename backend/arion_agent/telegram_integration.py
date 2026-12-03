@@ -79,6 +79,15 @@ def _db() -> sqlite3.Connection:
             created_at TEXT NOT NULL
         )
     """)
+    # Additive migrations keep existing order history intact.
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(telegram_orders)")}
+    for name, declaration in (
+        ("operator_reply", "TEXT NOT NULL DEFAULT ''"),
+        ("replied_at", "TEXT NOT NULL DEFAULT ''"),
+        ("completed_at", "TEXT NOT NULL DEFAULT ''"),
+    ):
+        if name not in columns:
+            conn.execute(f"ALTER TABLE telegram_orders ADD COLUMN {name} {declaration}")
     conn.commit()
     return conn
 
@@ -201,6 +210,99 @@ async def telegram_webhook(request: Request):
     if not chat_id or not text:
         return {"ok": True}
     command = text.split()[0].split("@")[0].lower()
+
+    # Private operator console. Only the configured owner chat can inspect,
+    # answer, or close customer orders.
+    if OPERATOR_CHAT_ID and str(chat_id) == OPERATOR_CHAT_ID:
+        if command == "/orders":
+            conn = _db()
+            try:
+                rows = conn.execute(
+                    "SELECT id, full_name, message, status, created_at FROM telegram_orders ORDER BY id DESC LIMIT 10"
+                ).fetchall()
+            finally:
+                conn.close()
+            if not rows:
+                await _send(chat_id, "📭 Hozircha buyurtmalar yo‘q.")
+            else:
+                lines = ["📋 <b>Oxirgi buyurtmalar</b>"]
+                for row in rows:
+                    preview = html.escape(str(row["message"])[:180])
+                    lines.append(
+                        f"\\n<b>#{row['id']}</b> — {html.escape(row['status'])}"
+                        f"\\n👤 {html.escape(row['full_name'] or 'Noma’lum')}"
+                        f"\\n📝 {preview}"
+                    )
+                lines.append("\\nJavob: <code>/reply ID javob matni</code>"
+                             "\\nYakunlash: <code>/done ID</code>")
+                await _send(chat_id, "".join(lines))
+            return {"ok": True}
+        elif command == "/reply":
+            parts = text.split(maxsplit=2)
+            if len(parts) < 3 or not parts[1].isdigit():
+                await _send(chat_id, "Foydalanish: <code>/reply 1 Javob matni</code>")
+                return {"ok": True}
+            order_id, reply_text = int(parts[1]), parts[2].strip()
+            if not reply_text:
+                await _send(chat_id, "Javob matni bo‘sh bo‘lmasin.")
+                return {"ok": True}
+            conn = _db()
+            try:
+                order = conn.execute(
+                    "SELECT telegram_user_id FROM telegram_orders WHERE id = ?", (order_id,)
+                ).fetchone()
+            finally:
+                conn.close()
+            if not order:
+                await _send(chat_id, f"#{order_id} buyurtma topilmadi.")
+                return {"ok": True}
+            try:
+                customer_id = int(order["telegram_user_id"])
+                await _send(customer_id, "💬 <b>ARION operatoridan javob:</b>\\n" + html.escape(reply_text[:3500]))
+            except (ValueError, HTTPException):
+                await _send(chat_id, "❌ Mijozga xabar yuborilmadi. Telegram ID yoki bot ruxsatini tekshiring.")
+                return {"ok": True}
+            conn = _db()
+            try:
+                conn.execute(
+                    "UPDATE telegram_orders SET status='replied', operator_reply=?, replied_at=? WHERE id=?",
+                    (reply_text[:3500], datetime.now(timezone.utc).isoformat(), order_id),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+            await _send(chat_id, f"✅ Javob #{order_id} buyurtma mijoziga yuborildi.")
+            return {"ok": True}
+        elif command == "/done":
+            parts = text.split(maxsplit=1)
+            if len(parts) < 2 or not parts[1].isdigit():
+                await _send(chat_id, "Foydalanish: <code>/done 1</code>")
+                return {"ok": True}
+            order_id = int(parts[1])
+            conn = _db()
+            try:
+                cur = conn.execute(
+                    "UPDATE telegram_orders SET status='completed', completed_at=? WHERE id=?",
+                    (datetime.now(timezone.utc).isoformat(), order_id),
+                )
+                conn.commit()
+                found = cur.rowcount > 0
+            finally:
+                conn.close()
+            await _send(chat_id, f"✅ #{order_id} buyurtma yakunlandi." if found else f"#{order_id} buyurtma topilmadi.")
+            return {"ok": True}
+        elif command in ("/start", "/help"):
+            await _send(
+                chat_id,
+                "🛠 <b>ARION operator paneli</b>\\n"
+                "/orders — oxirgi 10 ta buyurtma\\n"
+                "/reply ID matn — mijozga javob yuborish\\n"
+                "/done ID — buyurtmani yakunlash"
+            )
+            return {"ok": True}
+        else:
+            await _send(chat_id, "Operator paneli: /orders, /reply ID matn, /done ID")
+            return {"ok": True}
 
     if command in ("/start", "/start@arionstudio2026bot"):
         await _send(chat_id, WELCOME)
