@@ -1624,8 +1624,13 @@ class MainActivity : Activity() {
     }
 
     private fun ensureRecognizer(): Boolean {
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            Toast.makeText(this, "Telefonda ovozni aniqlash xizmati topilmadi", Toast.LENGTH_LONG).show()
+        // ARION mustaqil rejimida nutqni tanish faqat Android on-device
+        // recognizer orqali bajariladi. Oddiy recognizer tarmoqqa murojaat qilishi
+        // mumkin, shuning uchun unga yashirincha fallback qilinmaydi.
+        if (android.os.Build.VERSION.SDK_INT < 31 ||
+            !SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
+            status.text = "Oflayn nutqni tanish dvigateli telefonda mavjud emas. ARION internetga yubormaydi."
+            Toast.makeText(this, "Oflayn nutq paketi topilmadi. Android qurilmangizda on-device nutq xizmati va o‘zbek tili paketi kerak.", Toast.LENGTH_LONG).show()
             return false
         }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -1633,7 +1638,12 @@ class MainActivity : Activity() {
             return false
         }
         if (recognizer == null) {
-            recognizer = SpeechRecognizer.createSpeechRecognizer(this)
+            recognizer = try {
+                SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
+            } catch (error: Exception) {
+                status.text = "Oflayn nutq xizmatini ishga tushirib bo‘lmadi: ${error.message ?: "noma’lum xato"}"
+                return false
+            }
             recognizer?.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) { listening = true; status.text = if (liveMode) "Sizni tinglayapman…" else "Ovoz yozilmoqda…" }
                 override fun onBeginningOfSpeech() { status.text = if (liveMode) "Gapiring…" else "Yozilmoqda…" }
