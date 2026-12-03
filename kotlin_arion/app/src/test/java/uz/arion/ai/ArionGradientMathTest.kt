@@ -88,4 +88,51 @@ class ArionGradientMathTest {
             assertEquals("GELU derivative at $x", numeric, ArionGradientMath.geluDerivative(x), 0.002f)
         }
     }
+
+    @Test
+    fun causalMultiHeadAttentionBackwardMatchesFiniteDifferences() {
+        val query = floatArrayOf(0.2f, -0.4f, 0.7f, 0.1f)
+        val keys = arrayOf(
+            floatArrayOf(0.1f, 0.3f, -0.2f, 0.8f),
+            floatArrayOf(-0.5f, 0.4f, 0.6f, -0.1f),
+            floatArrayOf(0.7f, -0.2f, 0.1f, 0.5f)
+        )
+        val values = arrayOf(
+            floatArrayOf(0.4f, -0.1f, 0.2f, 0.6f),
+            floatArrayOf(-0.3f, 0.8f, 0.5f, -0.2f),
+            floatArrayOf(0.9f, 0.2f, -0.4f, 0.1f)
+        )
+        val upstream = floatArrayOf(0.3f, -0.7f, 0.2f, 0.6f)
+        val (_, cache) = ArionGradientMath.causalAttentionForward(query, keys, values, 2)
+        val analytic = ArionGradientMath.causalAttentionBackward(upstream, cache)
+
+        fun objective(q: FloatArray, k: Array<FloatArray>, v: Array<FloatArray>): Float {
+            val output = ArionGradientMath.causalAttentionForward(q, k, v, 2).first
+            return output.indices.sumOf { (output[it] * upstream[it]).toDouble() }.toFloat()
+        }
+        for (i in query.indices) {
+            val numeric = numericalGradient(query[i]) { candidate ->
+                objective(query.copyOf().also { it[i] = candidate }, keys, values)
+            }
+            assertEquals("attention dQuery[$i]", numeric, analytic.queryGradient[i], 0.003f)
+        }
+        for (s in keys.indices) {
+            for (i in query.indices) {
+                val numericKey = numericalGradient(keys[s][i]) { candidate ->
+                    val changed = Array(keys.size) { keys[it].copyOf() }
+                    changed[s][i] = candidate
+                    objective(query, changed, values)
+                }
+                assertEquals("attention dKey[$s][$i]", numericKey, analytic.keyGradients[s][i], 0.003f)
+
+                val numericValue = numericalGradient(values[s][i]) { candidate ->
+                    val changed = Array(values.size) { values[it].copyOf() }
+                    changed[s][i] = candidate
+                    objective(query, keys, changed)
+                }
+                assertEquals("attention dValue[$s][$i]", numericValue, analytic.valueGradients[s][i], 0.003f)
+            }
+        }
+    }
+
 }
