@@ -1356,7 +1356,7 @@ class MainActivity : Activity() {
 
     private fun openLocalModelManager() {
         val ownReady = arionBpeNeuralCore.isReady()
-        val modelFile = File(filesDir, "arion_neural/arion-phone.arn")
+        val modelFile = File(filesDir, "arion_neural/arion-phone-bpe.arn")
         val corpus = arionTrainingCorpus.status()
         val tokenizerFile = File(filesDir, "arion_neural/arion-tokenizer.bpe")
         val tokenizerInfo = runCatching { ArionBpeTokenizer.load(tokenizerFile).vocabularySize }.getOrNull()
