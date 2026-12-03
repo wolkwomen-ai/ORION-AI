@@ -1607,13 +1607,13 @@ class MainActivity : Activity() {
                 val sources = arionTrainingCorpus.searchRelevant(question, 3, 1600)
                 val ggufAnswer = if (ArionLlamaEngine.isReady()) runCatching {
                     val prompt = buildString {
-                        append("<|im_start|>system\nSen ARION nomli o‘zbek tilidagi yordamchisan. Savolga aniq va tabiiy javob ber. Bilmagan narsangni to‘qima; internetga ulanmagan bo‘lsang, buni ochiq ayt.")
+                        append("<|im_start|>system\nSen ARION nomli yordamchisan. HAR DOIM ravon, grammatik jihatdan to‘g‘ri, tabiiy o‘zbek tilida (lotin yozuvida) javob ber. Foydalanuvchining savoliga bevosita javob ber; savolni qayta aytma. So‘zlarni buzma, ma’nosiz iboralar tuzma, bir fikrni takrorlama. Oddiy savollarga qisqa va aniq javob ber, kerak bo‘lsa bandlar bilan tushuntir. Hisob-kitobni aniq bajar. Bilmagan narsangni to‘qima va internetga ulanmagan bo‘lsang, internetdan tekshirdim deb aytma. Javobni tugallangan gap bilan yakunla.")
                         if (memory.isNotBlank()) append("\nFoydalanuvchi xotirasi: ").append(memory)
                         if (sources.isNotBlank()) append("\nSaqlangan manbalardan kontekst (tekshirilmagan):\n").append(sources)
                         append("<|im_end|>\n<|im_start|>user\n").append(question)
                         append("<|im_end|>\n<|im_start|>assistant\n")
                     }
-                    ArionLlamaEngine.generate(prompt, 64).trim().takeIf { it.isNotBlank() }
+                    ArionLlamaEngine.generate(prompt, 128).trim().takeIf { it.isNotBlank() }
                 }.getOrNull() else null
                 if (!ggufAnswer.isNullOrBlank()) {
                     "ARION QWEN/ GGUF OFLAYN MODELI JAVOBI:\n$ggufAnswer\n\nEslatma: bu telefon ichida ishlayotgan model; muhim faktlarni mustaqil tekshiring."
