@@ -2047,7 +2047,7 @@ class MainActivity : Activity() {
         val mode = getSharedPreferences("arion_local_ai", Context.MODE_PRIVATE).getBoolean("local_only", false)
         val file = localModelFile
         val state = localModelRuntime.state()
-        val summary = "Model fayli: " + if (file.isFile) "${file.length() / (1024L * 1024L)} MB" else "tanlanmagan" +
+        val summary = "Model fayli: " + (if (file.isFile) "${file.length() / (1024L * 1024L)} MB" else "tanlanmagan") +
             "\nHolati: ${state.status}\nMahalliy-only: ${if (mode) "yoqilgan" else "o‘chiq"}" +
             "\n\n70B model 6 GB RAMli A17 da ishlamaydi. Telefon uchun mos quantized GGUF fayli kerak."
         val actions = arrayOf("GGUF modelini tanlash", "Modelni yuklash", if (mode) "Mahalliy-only rejimni o‘chirish" else "Mahalliy-only rejimni yoqish", "Modelni bo‘shatish")
@@ -2073,7 +2073,8 @@ class MainActivity : Activity() {
                 if (!dir.exists() && !dir.mkdirs()) error("Model papkasi yaratilmadi")
                 val temp = File(dir, localModelFile.name + ".part")
                 contentResolver.openInputStream(uri)?.use { input -> FileOutputStream(temp).use { output -> input.copyTo(output) } } ?: error("Fayl ochilmadi")
-                if (temp.length() < 1024L * 1024L) { temp.delete(); error("GGUF fayli noto‘g‘ri yoki to‘liq emas") }
+                val magic = java.io.RandomAccessFile(temp, "r").use { raf -> ByteArray(4).also { raf.readFully(it) } }
+                if (!magic.contentEquals(byteArrayOf(0x47, 0x47, 0x55, 0x46)) || temp.length() < 1024L * 1024L) { temp.delete(); error("Fayl GGUF formatida emas yoki to‘liq emas") }
                 if (localModelFile.exists() && !localModelFile.delete()) error("Eski model almashtirilmadi")
                 if (!temp.renameTo(localModelFile)) error("Model saqlanmadi")
                 runOnUiThread { Toast.makeText(this, "Model ko‘chirildi. Endi uni yuklang.", Toast.LENGTH_LONG).show(); openLocalModelManager() }
