@@ -61,7 +61,7 @@ class ArionBpeNeuralCore(private val modelFile: File, private val tokenizerFile:
         val ids = tok.encode(text).take(MAX_TOKENS).toIntArray()
         require(ids.size >= 100) { "O‘qitish uchun kamida 100 BPE token kerak." }
         if (wx.isEmpty()) initialize()
-        if (!ready && modelFile.isFile) runCatching { load() }
+        if (!ready && modelFile.isFile) {\n            val loaded = runCatching { load() }.isSuccess\n            if (!loaded) initialize()\n        }
 
         val gx = FloatArray(wx.size); val gh = FloatArray(wh.size)
         val gy = FloatArray(wy.size); val gbh = FloatArray(bh.size); val gby = FloatArray(by.size)
@@ -138,7 +138,7 @@ class ArionBpeNeuralCore(private val modelFile: File, private val tokenizerFile:
             for (v in 0 until vocab) {
                 var z = by[v]
                 for (j in 0 until H) z += wy[j * vocab + v] * h[j]
-                logits[v] = z / 0.9f; if (z > mx) mx = z
+                val scaled = z / 0.9f\n                logits[v] = scaled\n                if (scaled > mx) mx = scaled
             }
             var sum = 0.0
             for (v in 0 until vocab) { logits[v] = exp((logits[v] - mx).toDouble()).toFloat(); sum += logits[v] }
