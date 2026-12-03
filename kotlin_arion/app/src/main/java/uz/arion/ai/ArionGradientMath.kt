@@ -236,4 +236,60 @@ internal object ArionGradientMath {
         return CausalAttentionBackward(queryGradient, keyGradients, valueGradients)
     }
 
+
+    data class CausalSequenceAttentionCache(
+        val perPosition: Array<CausalAttentionCache>,
+        val sequenceLength: Int
+    )
+    data class CausalSequenceAttentionBackward(
+        val inputQueryGradients: Array<FloatArray>,
+        val inputKeyGradients: Array<FloatArray>,
+        val inputValueGradients: Array<FloatArray>
+    )
+
+    /** Full causal self-attention over a sequence; position t can see positions 0..t only. */
+    fun causalSequenceAttentionForward(
+        inputs: Array<FloatArray>,
+        headCount: Int
+    ): Pair<Array<FloatArray>, CausalSequenceAttentionCache> {
+        require(inputs.isNotEmpty())
+        val dimension = inputs[0].size
+        require(dimension > 0 && inputs.all { it.size == dimension })
+        val outputs = Array(inputs.size) { FloatArray(dimension) }
+        val caches = Array(inputs.size) { t ->
+            val prefix = Array(t + 1) { inputs[it] }
+            val (output, cache) = causalAttentionForward(inputs[t], prefix, prefix, headCount)
+            outputs[t] = output
+            cache
+        }
+        return outputs to CausalSequenceAttentionCache(caches, inputs.size)
+    }
+
+    /**
+     * Backpropagates through all causal query positions and sums each later query's
+     * contributions into the earlier key/value positions it attended to.
+     */
+    fun causalSequenceAttentionBackward(
+        outputGradients: Array<FloatArray>,
+        cache: CausalSequenceAttentionCache
+    ): CausalSequenceAttentionBackward {
+        require(outputGradients.size == cache.sequenceLength)
+        val dimension = cache.perPosition.first().query.size
+        require(outputGradients.all { it.size == dimension })
+        val queryGradients = Array(cache.sequenceLength) { FloatArray(dimension) }
+        val keyGradients = Array(cache.sequenceLength) { FloatArray(dimension) }
+        val valueGradients = Array(cache.sequenceLength) { FloatArray(dimension) }
+        for (t in 0 until cache.sequenceLength) {
+            val local = causalAttentionBackward(outputGradients[t], cache.perPosition[t])
+            local.queryGradient.copyInto(queryGradients[t])
+            for (s in 0..t) {
+                for (d in 0 until dimension) {
+                    keyGradients[s][d] += local.keyGradients[s][d]
+                    valueGradients[s][d] += local.valueGradients[s][d]
+                }
+            }
+        }
+        return CausalSequenceAttentionBackward(queryGradients, keyGradients, valueGradients)
+    }
+
 }
