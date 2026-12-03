@@ -1395,7 +1395,7 @@ class MainActivity : Activity() {
             }.getOrDefault("hali tayyorlanmagan") +
             "\nMahalliy server: ${if (isLocalServerServiceRunning()) "ishlayapti" else "to‘xtagan"}" +
             "\nManzil: http://127.0.0.1:18765" +
-            "\n\nBu hali kichik tajriba RNN modeli; to‘liq suhbat modeli emas. O‘quv matnlari telefonning shaxsiy xotirasida qoladi."
+            "\n\nRNN va qisman o‘qitiladigan kichik Transformer tajriba modellari; to‘liq suhbat modeli emas. O‘quv matnlari telefonning shaxsiy xotirasida qoladi."
         val actions = arrayOf("O‘quv matnini qo‘shish va o‘qitish", "Model va o‘quv xotirasi holati", "Mahalliy serverni qayta ishga tushirish", "O‘quv matnlarini tozalash")
         android.app.AlertDialog.Builder(this).setTitle("ARION — TELEFON ICHIDAGI TIZIM")
             .setMessage(summary).setItems(actions) { _, which ->
