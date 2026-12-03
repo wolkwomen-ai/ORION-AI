@@ -6,6 +6,7 @@ prospects. Configure TELEGRAM_BOT_TOKEN and TELEGRAM_WEBHOOK_SECRET in Render.
 from __future__ import annotations
 
 import hmac
+import logging
 import secrets
 import os
 import sqlite3
@@ -17,6 +18,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Request
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
 WEBHOOK_SECRET = os.getenv("TELEGRAM_WEBHOOK_SECRET", "").strip()
 API_TOKEN = os.getenv("ARION_API_TOKEN", "").strip()
@@ -243,10 +245,15 @@ async def telegram_webhook(request: Request):
 async def register_webhook_on_startup() -> dict[str, Any]:
     """Register Telegram webhook automatically on Render startup; no owner token needed."""
     if not BOT_TOKEN or not WEBHOOK_SECRET:
-        return {"ok": False, "reason": "Telegram token or webhook secret is not configured"}
+        reason = "Telegram token or webhook secret is not configured"
+        logger.error("Telegram webhook registration skipped: %s (bot_token=%s, webhook_secret=%s)",
+                     reason, bool(BOT_TOKEN), bool(WEBHOOK_SECRET))
+        return {"ok": False, "reason": reason}
     base = os.getenv("RENDER_EXTERNAL_URL", "").strip().rstrip("/")
     if not base:
-        return {"ok": False, "reason": "RENDER_EXTERNAL_URL is not available"}
+        reason = "RENDER_EXTERNAL_URL is not available"
+        logger.error("Telegram webhook registration skipped: %s", reason)
+        return {"ok": False, "reason": reason}
     try:
         result = await _telegram("setWebhook", {
             "url": base + "/v1/integrations/telegram/webhook",
@@ -254,7 +261,10 @@ async def register_webhook_on_startup() -> dict[str, Any]:
             "allowed_updates": ["message", "inline_query"],
             "drop_pending_updates": False,
         })
-        return {"ok": True, "registered": bool(result.get("result"))}
+        registered = bool(result.get("result"))
+        logger.info("Telegram webhook registration completed: registered=%s", registered)
+        return {"ok": True, "registered": registered}
     except Exception as exc:
         # Startup must not be blocked by a temporary Telegram API outage.
+        logger.exception("Telegram webhook registration failed: %s", type(exc).__name__)
         return {"ok": False, "reason": type(exc).__name__}
