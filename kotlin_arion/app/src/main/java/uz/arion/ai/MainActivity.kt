@@ -28,19 +28,6 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.*
 import org.json.JSONObject
-import org.jsoup.Jsoup
-import java.net.URLEncoder
-import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
-import android.util.Base64
-import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
-import java.security.KeyStore
 import kotlin.concurrent.thread
 import kotlin.math.abs
 
@@ -75,10 +62,6 @@ class MainActivity : Activity() {
     private var pendingTxtName = "arion_eslatma.txt"
     private var liveTranscriptView: TextView? = null
     private val chatHistory = mutableListOf<JSONObject>()
-    private val groqModel = "qwen/qwen3.8-27b"
-    private val groqUrl = "https://api.groq.com/openai/v1/chat/completions"
-    private val openRouterUrl = "https://openrouter.ai/api/v1/chat/completions"
-    private val openRouterFreeModel = "openrouter/free"
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun rounded(color: Int, radius: Int): GradientDrawable =
