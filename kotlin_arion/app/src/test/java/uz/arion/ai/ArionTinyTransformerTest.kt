@@ -28,7 +28,7 @@ class ArionTinyTransformerTest {
         val model = ArionTinyTransformer(modelFile, tokenizer, 300, 16)
         val tokens = intArrayOf(10, 11, 12, 13, 10, 11, 12, 13)
 
-        val report = model.trainEmbeddingHead(tokens, steps = 8, learningRate = 0.001f)
+        val report = model.trainOutputHead(tokens, steps = 8, learningRate = 0.001f)
         assertEquals(8, report.steps)
         assertEquals(8L, report.totalTrainedTokens)
         assertTrue(report.averageLoss.isFinite())
@@ -51,7 +51,7 @@ class ArionTinyTransformerTest {
         val tokenizer = tokenizerFile()
         val modelFile = File(temporaryFolder.root, "model.arn")
         val model = ArionTinyTransformer(modelFile, tokenizer, 300, 16)
-        model.trainEmbeddingHead(intArrayOf(10, 11, 12, 13), steps = 2)
+        model.trainOutputHead(intArrayOf(10, 11, 12, 13), steps = 2)
         model.save()
 
         val changedTokenizer = tokenizerFile("changed-tokenizer.bpe", byteArrayOf(9, 8, 7))
