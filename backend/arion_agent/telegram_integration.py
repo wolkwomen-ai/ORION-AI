@@ -19,9 +19,9 @@ from fastapi import APIRouter, HTTPException, Request
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
-BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
-WEBHOOK_SECRET = os.getenv("TELEGRAM_WEBHOOK_SECRET", "").strip()
-API_TOKEN = os.getenv("ARION_API_TOKEN", "").strip()
+BOT_TOKEN = "".join(os.getenv("TELEGRAM_BOT_TOKEN", "").split())
+WEBHOOK_SECRET = "".join(os.getenv("TELEGRAM_WEBHOOK_SECRET", "").split())
+API_TOKEN = "".join(os.getenv("ARION_API_TOKEN", "").split())
 DB_PATH = os.getenv("ARION_DB_PATH", "./arion.sqlite3")
 
 WELCOME = (
@@ -249,7 +249,7 @@ async def register_webhook_on_startup() -> dict[str, Any]:
         logger.error("Telegram webhook registration skipped: %s (bot_token=%s, webhook_secret=%s)",
                      reason, bool(BOT_TOKEN), bool(WEBHOOK_SECRET))
         return {"ok": False, "reason": reason}
-    base = os.getenv("RENDER_EXTERNAL_URL", "").strip().rstrip("/")
+    base = "".join(os.getenv("RENDER_EXTERNAL_URL", "").split()).rstrip("/")
     if not base:
         reason = "RENDER_EXTERNAL_URL is not available"
         logger.error("Telegram webhook registration skipped: %s", reason)
