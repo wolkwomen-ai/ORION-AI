@@ -1816,7 +1816,7 @@ class MainActivity : Activity() {
             if (uri != null) {
                 thread(name = "arion-gguf-import") {
                     runCatching {
-                        val file = ggufModelStore.import(uri)
+                        val file = ggufModelStore.importModel(uri)
                         ArionLlamaEngine.load(file.absolutePath, 2, 1024)
                         file
                     }.onSuccess { file ->
