@@ -37,7 +37,7 @@ Java_uz_arion_ai_ArionLlamaEngine_nativeLoadModel(
 
     llama_context_params ctx_params = llama_context_default_params();
     ctx_params.n_ctx = static_cast<uint32_t>(std::max(512, context_size));
-    ctx_params.n_batch = 512;
+    ctx_params.n_batch = 128;
     ctx_params.n_threads = std::max(1, threads);
     ctx_params.n_threads_batch = std::max(1, threads);
     state->context = llama_init_from_model(state->model, ctx_params);
@@ -69,15 +69,15 @@ Java_uz_arion_ai_ArionLlamaEngine_nativeGenerate(
         static_cast<int32_t>(prompt.size()), tokens.data(), needed, true, true);
     if (token_count < 0) return env->NewStringUTF("Savol tokenlarga ajratilmadi.");
     tokens.resize(static_cast<size_t>(token_count));
-    // Keep a safety margin inside the configured 2048-token context on low-RAM phones.
-    if (tokens.size() > 1700) tokens.erase(tokens.begin(), tokens.end() - 1700);
+    // Keep the prompt below the 1024-token context on low-RAM Android phones.
+    if (tokens.size() > 900) tokens.erase(tokens.begin(), tokens.end() - 900);
 
     llama_memory_clear(llama_get_memory(state->context), true);
-    // Decode long prompts in <=512-token batches to respect n_batch on mobile.
-    llama_batch batch = llama_batch_init(512, 0, 1);
+    // Decode prompts in <=128-token batches to reduce temporary memory use.
+    llama_batch batch = llama_batch_init(128, 0, 1);
     bool prompt_ok = true;
-    for (int32_t offset = 0; offset < static_cast<int32_t>(tokens.size()); offset += 512) {
-        const int32_t count = std::min(512, static_cast<int32_t>(tokens.size()) - offset);
+    for (int32_t offset = 0; offset < static_cast<int32_t>(tokens.size()); offset += 128) {
+        const int32_t count = std::min(128, static_cast<int32_t>(tokens.size()) - offset);
         for (int32_t i = 0; i < count; ++i) {
             const int32_t position = offset + i;
             batch.token[i] = tokens[static_cast<size_t>(position)];
