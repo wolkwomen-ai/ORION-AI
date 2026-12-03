@@ -12,7 +12,7 @@ class ArionGgufModelStore(private val context: Context) {
     val modelFile: File
         get() = File(File(context.filesDir, "models"), "arion-local.gguf")
 
-    fun import(uri: Uri): File {
+    fun importModel(uri: Uri): File {
         val resolver = context.contentResolver
         var declaredSize = -1L
         resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
