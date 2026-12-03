@@ -1807,7 +1807,11 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated API; used for document and image picker compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        handleMenuActivityResult(requestCode, resultCode, data)
+        if (requestCode == 8501) {
+            handleLocalModelResult(resultCode, data)
+        } else {
+            handleMenuActivityResult(requestCode, resultCode, data)
+        }
     }
 
     private fun newChat() {
@@ -2062,10 +2066,8 @@ class MainActivity : Activity() {
             }.setNegativeButton("YOPISH", null).show()
     }
 
-    @Deprecated("SAF callback")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != 8501 || resultCode != Activity.RESULT_OK) return
+    private fun handleLocalModelResult(resultCode: Int, data: Intent?) {
+        if (resultCode != Activity.RESULT_OK) return
         val uri = data?.data ?: return
         thread(name = "arion-model-import") {
             try {
