@@ -15,8 +15,8 @@ import kotlin.math.sqrt
 /**
  * Compact decoder-only Transformer inference engine for ARION.
  *
- * The current phone trainer updates only the tied token embedding/output matrix with Adam.
- * Attention and feed-forward weights remain frozen. This is a partial-training experiment,
+ * The current phone trainer updates only a separate linear output head with Adam.
+ * Token embeddings, attention and feed-forward weights remain frozen. This is a partial-training experiment,
  * not a fully trainable Transformer or a capable general-purpose chat model.
  */
 class ArionTinyTransformer(
@@ -27,7 +27,7 @@ class ArionTinyTransformer(
 ) {
     companion object {
         private const val MAGIC = "ARIONTR1"
-        private const val VERSION = 3
+        private const val VERSION = 4
         private const val D = 32
         private const val HEADS = 2
         private const val HEAD_DIM = D / HEADS
@@ -44,6 +44,7 @@ class ArionTinyTransformer(
     )
 
     private val embedding = FloatArray(vocabularySize * D)
+    private val outputHead = FloatArray(vocabularySize * D)
     private val position = FloatArray(contextLength * D)
     private val blocks = ArrayList<Block>(BLOCKS)
     private val finalGamma = FloatArray(D) { 1f }
@@ -87,6 +88,7 @@ class ArionTinyTransformer(
             return FloatArray(size) { (random.nextFloat() * 2f - 1f) * scale }
         }
         for (i in embedding.indices) embedding[i] = (random.nextFloat() * 2f - 1f) * 0.02f
+        embedding.copyInto(outputHead)
         for (i in position.indices) position[i] = (random.nextFloat() * 2f - 1f) * 0.02f
         blocks.clear()
         repeat(BLOCKS) {
@@ -184,7 +186,7 @@ class ArionTinyTransformer(
         FloatArray(vocabularySize) { token ->
             var score = 0f
             val base = token * D
-            for (d in 0 until D) score += embedding[base + d] * hidden[d]
+            for (d in 0 until D) score += outputHead[base + d] * hidden[d]
             score
         }
 
@@ -193,11 +195,11 @@ class ArionTinyTransformer(
         logitsFromHidden(forwardLastHidden(tokenIds))
 
     /**
-     * Trains the tied token embedding/output matrix with next-token cross entropy and Adam.
-     * Transformer attention/FFN weights remain frozen in this phone-friendly first trainer.
-     * This is genuine partial training, NOT full end-to-end Transformer backpropagation.
+     * Trains a separate linear output projection with exact next-token cross-entropy gradients.
+     * The Transformer backbone (token embeddings, attention, FFN and normalization) is frozen.
+     * This is a trainable output head, NOT full end-to-end Transformer backpropagation.
      */
-    @Synchronized fun trainEmbeddingHead(
+    @Synchronized fun trainOutputHead(
         tokenIds: IntArray,
         steps: Int = 100,
         learningRate: Float = 0.003f
@@ -242,7 +244,7 @@ class ArionTinyTransformer(
                     adamV[index] = beta2 * adamV[index] + (1f - beta2) * gradient * gradient
                     val mHat = (adamM[index] / correction1).toFloat()
                     val vHat = (adamV[index] / correction2).toFloat()
-                    embedding[index] -= lr * mHat / (sqrt(vHat) + epsilon)
+                    outputHead[index] -= lr * mHat / (sqrt(vHat) + epsilon)
                 }
             }
             optimizerSteps++
@@ -285,7 +287,7 @@ class ArionTinyTransformer(
             out.writeInt(contextLength); out.writeInt(D); out.writeInt(HEADS); out.writeInt(BLOCKS); out.writeInt(FF)
             val hash = tokenizerHash(); out.writeInt(hash.size); out.write(hash)
             fun writeArray(a: FloatArray) { out.writeInt(a.size); a.forEach(out::writeFloat) }
-            writeArray(embedding); writeArray(position)
+            writeArray(embedding); writeArray(outputHead); writeArray(position)
             blocks.forEach { b ->
                 listOf(b.wq,b.wk,b.wv,b.wo,b.w1,b.b1,b.w2,b.b2,b.ln1g,b.ln1b,b.ln2g,b.ln2b).forEach(::writeArray)
             }
@@ -332,6 +334,7 @@ class ArionTinyTransformer(
                 return FloatArray(size) { input.readFloat() }
             }
             readArray(embedding.size).copyInto(embedding)
+            readArray(outputHead.size).copyInto(outputHead)
             readArray(position.size).copyInto(position)
             blocks.forEach { b ->
                 val arrays = listOf(b.wq,b.wk,b.wv,b.wo,b.w1,b.b1,b.w2,b.b2,b.ln1g,b.ln1b,b.ln2g,b.ln2b)
