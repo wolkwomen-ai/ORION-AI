@@ -581,9 +581,9 @@ class MainActivity : Activity() {
                     6) xavf, firibgarlik belgilari va foydalanuvchi bajarishi kerak bo‘lgan birinchi qadam.
                     3 ta ehtimoliy variant taklif qil. URL yoki to‘lov shartlarini to‘qima. Ularni tekshirilgan deb atama; amaldagi to‘lov va O‘zbekistonda ishlash shartlarini internet orqali keyin tekshirish zarurligini yoz. Oldindan depozit talab qiladigan shubhali takliflarni chiqarib tashla. Soxta akkaunt, CAPTCHA, KYC yoki platforma qoidalarini chetlab o‘tishni tavsiya qilma.
                     Kripto bo‘yicha faqat bozor ma’lumoti, xavf va demo/paper tradingni tushuntir; real savdo, depozit yoki pul o‘tkazma qilma. Hech qanday platformaga Sardor nomidan ro‘yxatdan o‘tma yoki xabar yuborma.
-                    Javobni o‘zbek tilida, qisqa taqqoslash jadvali va manba havolalari bilan ber. Eng xavfsiz boshlang‘ich 1–2 variantni alohida tavsiya qil.
+                    Javobni o‘zbek tilida, qisqa taqqoslash jadvali bilan ber. Internetdan tasdiqlanmaganini ochiq yoz; aniq URL yoki manba havolasini to‘qima. Eng xavfsiz boshlang‘ich 1–2 variantni alohida tavsiya qil.
                 """.trimIndent()
-                addMessage("Siz", "Daromad imkoniyatlarini tekshir: $scope")
+                addMessage("Siz", "Daromad imkoniyatlarini mahalliy bilim asosida tahlil qil: $scope")
                 status.text = "Mahalliy model daromad g‘oyalarini tahlil qilyapti… "
                 askBackend(prompt, true)
             }
