@@ -1,0 +1,58 @@
+name: ARION Android local AI build
+
+on:
+  push:
+    branches:
+      - arion-independent-5.0
+      - arion-5.1-local-gguf-engine
+      - arion-5.2-final-integrated
+    paths:
+      - "kotlin_arion/**"
+      - ".github/workflows/arion-android-local-ai.yml"
+  pull_request:
+    branches:
+      - arion-independent-5.0
+    paths:
+      - "kotlin_arion/**"
+      - ".github/workflows/arion-android-local-ai.yml"
+  workflow_dispatch:
+
+jobs:
+  build-debug:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'ndk;27.2.12479018 cmake;3.22.1'
+
+      - name: Fetch llama.cpp source
+        run: git clone --depth 1 https://github.com/ggml-org/llama.cpp.git kotlin_arion/app/src/main/cpp/llama.cpp
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Run local Transformer unit tests
+        run: gradle -p kotlin_arion :app:testDebugUnitTest --no-daemon --stacktrace
+
+      - name: Build ARION on-device GGUF + neural fallback APK
+        run: gradle -p kotlin_arion :app:assembleDebug --no-daemon --stacktrace
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: arion-5.1-local-gguf-debug
+          path: kotlin_arion/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
