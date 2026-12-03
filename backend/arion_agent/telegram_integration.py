@@ -129,7 +129,8 @@ async def _supabase_request(method: str, params: dict[str, str] | None = None,
             return response.json() if response.content else []
     except httpx.HTTPError as exc:
         status = exc.response.status_code if getattr(exc, "response", None) is not None else "unknown"
-        logger.error("Supabase order request failed; status=%s type=%s", status, type(exc).__name__)
+        detail = (exc.response.text()[:300] if getattr(exc, "response", None) is not None else "")
+        logger.error("Supabase order request failed; status=%s type=%s detail=%s", status, type(exc).__name__, detail)
         raise HTTPException(503, "ARION buyurtmalar bazasiga ulana olmadi") from None
 
 
