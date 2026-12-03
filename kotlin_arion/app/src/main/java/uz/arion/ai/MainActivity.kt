@@ -1812,9 +1812,7 @@ class MainActivity : Activity() {
         voicePaused = false
         listening = false
         try { recognizer?.cancel() } catch (_: Exception) {}
-        try { localTts?.stop(); localTts?.shutdown() } catch (_: Exception) {}
-        localTts = null
-        localTtsReady = false
+        try { localTts?.stop() } catch (_: Exception) {}
 
         voicePanel?.let { page.removeView(it) }
         voicePanel = null
