@@ -451,18 +451,81 @@ class ArionTinyTransformer(
         val averageLoss: Float
     )
 
+    /**
+     * Greedy decoding with repetition controls. Tiny byte-BPE models trained on short
+     * corpora can otherwise fall into a one- or two-token loop (for example "gagaga").
+     * This improves decoding stability; it does not add knowledge the model was never taught.
+     */
     @Synchronized fun generate(tokenIds: IntArray, maxNewTokens: Int = 32, temperature: Float = 0.8f): IntArray {
         val result = tokenIds.toMutableList()
+        val temp = temperature.coerceIn(0.1f, 2f)
         repeat(maxNewTokens.coerceIn(1, 128)) {
             val logits = nextTokenLogits(result.toIntArray())
-            val temp = temperature.coerceIn(0.1f, 2f)
-            var best = 0
+            val recentStart = maxOf(0, result.size - 32)
+            val recentCounts = HashMap<Int, Int>()
+            for (p in recentStart until result.size) {
+                val id = result[p]
+                recentCounts[id] = (recentCounts[id] ?: 0) + 1
+            }
+
+            // Suppress a token that would repeat a previously seen trigram.
+            val blocked = HashSet<Int>()
+            if (result.size >= 2) {
+                val a = result[result.lastIndex - 1]
+                val b = result.last()
+                for (p in 0 until result.size - 2) {
+                    if (result[p] == a && result[p + 1] == b) blocked.add(result[p + 2])
+                }
+            }
+
+            var best = -1
             var bestScore = -Float.MAX_VALUE
             for (i in logits.indices) {
-                val score = logits[i] / temp
-                if (score > bestScore) { bestScore = score; best = i }
+                if (i in blocked) continue
+                val raw = logits[i]
+                if (!raw.isFinite()) continue
+                // Apply a modest presence/frequency penalty only to recent history.
+                val count = recentCounts[i] ?: 0
+                val adjusted = when {
+                    count == 0 -> raw
+                    raw > 0f -> raw / (1.12f + 0.04f * (count - 1))
+                    else -> raw * (1.12f + 0.04f * (count - 1))
+                } - 0.035f * count
+                val score = adjusted / temp
+                if (score > bestScore) {
+                    bestScore = score
+                    best = i
+                }
             }
+            // If all candidates were blocked/non-finite, fall back to the best finite logit.
+            if (best < 0) {
+                for (i in logits.indices) {
+                    if (logits[i].isFinite() && logits[i] > bestScore) {
+                        bestScore = logits[i]
+                        best = i
+                    }
+                }
+            }
+            if (best < 0) break
             result.add(best)
+
+            // Stop if the generated tail has entered a short exact token cycle.
+            var cycleDetected = false
+            for (period in 1..4) {
+                if (result.size >= period * 3) {
+                    val end = result.size
+                    var same = true
+                    for (offset in 0 until period) {
+                        if (result[end - 1 - offset] != result[end - 1 - period - offset] ||
+                            result[end - 1 - offset] != result[end - 1 - 2 * period - offset]) {
+                            same = false
+                            break
+                        }
+                    }
+                    if (same) { cycleDetected = true; break }
+                }
+            }
+            if (cycleDetected) break
         }
         return result.toIntArray()
     }
