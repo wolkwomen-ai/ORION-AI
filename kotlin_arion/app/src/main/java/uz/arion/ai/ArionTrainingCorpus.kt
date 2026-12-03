@@ -54,6 +54,22 @@ class ArionTrainingCorpus(
         return corpusFile.readText(StandardCharsets.UTF_8)
     }
 
+    /**
+     * Reads the newest UTF-8 text without starting in the middle of a multi-byte character.
+     * The returned text is bounded by maxBytes (plus at most three bytes skipped at the edge).
+     */
+    @Synchronized
+    fun readTailUtf8(maxBytes: Int): String {
+        require(maxBytes > 0) { "O‘qish hajmi musbat bo‘lishi kerak." }
+        if (!corpusFile.isFile) return ""
+        val bytes = corpusFile.readBytes()
+        var start = (bytes.size - maxBytes).coerceAtLeast(0)
+        while (start < bytes.size && (bytes[start].toInt() and 0xC0) == 0x80) {
+            start++
+        }
+        return String(bytes, start, bytes.size - start, StandardCharsets.UTF_8)
+    }
+
     @Synchronized
     fun status(): Status {
         val docs = if (indexFile.isFile) indexFile.readLines().count { it.isNotBlank() } else 0
