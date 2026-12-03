@@ -1,0 +1,71 @@
+package uz.arion.ai
+
+import java.io.File
+import java.io.RandomAccessFile
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
+
+/**
+ * Persistent, app-private training corpus for ARION.
+ *
+ * Text is appended atomically enough for a single-process Android app, de-duplicated by
+ * SHA-256, and bounded to avoid unbounded storage growth. It stores source text only;
+ * it does not claim that the model has learned until a training run consumes it.
+ */
+class ArionTrainingCorpus(
+    private val directory: File,
+    private val maxBytes: Long = 2L * 1024L * 1024L
+) {
+    private val corpusFile = File(directory, "corpus.txt")
+    private val indexFile = File(directory, "corpus.sha256")
+
+    data class Status(val documents: Int, val bytes: Long, val maxBytes: Long)
+
+    @Synchronized
+    fun add(text: String): Status {
+        val normalized = text.replace("\r\n", "\n").replace('\r', '\n')
+            .trim()
+        require(normalized.length >= 80) { "O‘quv matni juda qisqa: kamida 80 ta belgi kiriting." }
+        val payload = (normalized + "\n\n").toByteArray(StandardCharsets.UTF_8)
+        require(payload.size.toLong() <= maxBytes) { "Bitta matn ARION o‘quv xotirasi limitidan katta." }
+
+        directory.mkdirs()
+        val digest = sha256(payload)
+        val known = if (indexFile.isFile) indexFile.readLines().toHashSet() else hashSetOf()
+        require(digest !in known) { "Bu matn avval ARION o‘quv xotirasiga qo‘shilgan." }
+
+        val current = if (corpusFile.isFile) corpusFile.length() else 0L
+        require(current + payload.size <= maxBytes) {
+            "ARION o‘quv xotirasi to‘ldi. Hozirgi hajm: $current bayt / $maxBytes bayt."
+        }
+
+        RandomAccessFile(corpusFile, "rw").use { file ->
+            file.seek(file.length())
+            file.write(payload)
+            file.fd.sync()
+        }
+        indexFile.appendText(digest + "\n", StandardCharsets.UTF_8)
+        return status()
+    }
+
+    @Synchronized
+    fun readAll(): String {
+        if (!corpusFile.isFile) return ""
+        return corpusFile.readText(StandardCharsets.UTF_8)
+    }
+
+    @Synchronized
+    fun status(): Status {
+        val docs = if (indexFile.isFile) indexFile.readLines().count { it.isNotBlank() } else 0
+        return Status(docs, if (corpusFile.isFile) corpusFile.length() else 0L, maxBytes)
+    }
+
+    @Synchronized
+    fun clear() {
+        corpusFile.delete()
+        indexFile.delete()
+    }
+
+    private fun sha256(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+}
