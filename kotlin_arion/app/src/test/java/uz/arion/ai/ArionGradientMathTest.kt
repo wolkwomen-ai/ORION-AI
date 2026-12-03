@@ -135,4 +135,45 @@ class ArionGradientMathTest {
         }
     }
 
+
+    @Test
+    fun causalSequenceAttentionBackwardAccumulatesEarlierKeyValueGradients() {
+        val inputs = arrayOf(
+            floatArrayOf(0.2f, -0.4f, 0.7f, 0.1f),
+            floatArrayOf(-0.3f, 0.5f, 0.2f, -0.6f),
+            floatArrayOf(0.8f, 0.1f, -0.5f, 0.4f)
+        )
+        val upstream = arrayOf(
+            floatArrayOf(0.3f, -0.7f, 0.2f, 0.6f),
+            floatArrayOf(-0.2f, 0.4f, 0.5f, -0.1f),
+            floatArrayOf(0.6f, 0.2f, -0.3f, 0.7f)
+        )
+        val (_, cache) = ArionGradientMath.causalSequenceAttentionForward(inputs, 2)
+        val analytic = ArionGradientMath.causalSequenceAttentionBackward(upstream, cache)
+        fun objective(sequence: Array<FloatArray>): Float {
+            val output = ArionGradientMath.causalSequenceAttentionForward(sequence, 2).first
+            var total = 0.0
+            for (t in output.indices) for (d in output[t].indices) {
+                total += output[t][d].toDouble() * upstream[t][d]
+            }
+            return total.toFloat()
+        }
+        for (t in inputs.indices) {
+            for (d in inputs[t].indices) {
+                val numeric = numericalGradient(inputs[t][d]) { candidate ->
+                    val changed = Array(inputs.size) { inputs[it].copyOf() }
+                    changed[t][d] = candidate
+                    objective(changed)
+                }
+                val combined = analytic.inputQueryGradients[t][d] +
+                    analytic.inputKeyGradients[t][d] + analytic.inputValueGradients[t][d]
+                assertEquals("causal sequence total input gradient[$t][$d]", numeric, combined, 0.004f)
+            }
+        }
+        // The first position participates as a key/value in every later query;
+        // its accumulated gradient must include those future-query contributions.
+        assertEquals(inputs[0].size, analytic.inputKeyGradients[0].size)
+        assertEquals(inputs[0].size, analytic.inputValueGradients[0].size)
+    }
+
 }
