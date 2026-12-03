@@ -27,7 +27,7 @@ class ArionTinyTransformer(
 ) {
     companion object {
         private const val MAGIC = "ARIONTR1"
-        private const val VERSION = 2
+        private const val VERSION = 3
         private const val D = 32
         private const val HEADS = 2
         private const val HEAD_DIM = D / HEADS
