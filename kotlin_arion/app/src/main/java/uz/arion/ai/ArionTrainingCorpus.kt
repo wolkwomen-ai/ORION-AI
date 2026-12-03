@@ -57,13 +57,13 @@ class ArionTrainingCorpus(
             "ham", "esa", "yoki", "emas", "bor", "yo‘q", "kerak", "mumkin",
             "the", "and", "for", "with", "that", "this", "from"
         )
-        val wordPattern = Regex("[\p{L}\p{N}]{3,}")
+        val wordPattern = Regex("""[\p{L}\p{N}]{3,}""")
         val terms = wordPattern.findAll(query.lowercase(java.util.Locale.ROOT))
             .map { it.value }.filter { it !in stopWords }.toSet()
         if (terms.isEmpty() || !corpusFile.isFile) return ""
 
         val chunks = ArrayList<String>()
-        readAll().split(Regex("\n\s*\n")).forEach { paragraph ->
+        readAll().split(Regex("""\n\s*\n""")).forEach { paragraph ->
             var start = 0
             while (start < paragraph.length) {
                 val targetEnd = (start + 850).coerceAtMost(paragraph.length)
