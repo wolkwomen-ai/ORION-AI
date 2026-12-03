@@ -95,7 +95,10 @@ def _db() -> sqlite3.Connection:
 SUPABASE_URL = "".join(os.getenv("SUPABASE_URL", "").split()).rstrip("/")
 SUPABASE_ANON_KEY = "".join(os.getenv("SUPABASE_ANON_KEY", "").split())
 SUPABASE_PUBLISHABLE_KEY = "".join(os.getenv("SUPABASE_PUBLISHABLE_KEY", "").split())
+# Supabase publishable keys are API keys, not JWTs. Use the legacy anon JWT
+# as the Bearer token while sending the publishable key in the apikey header.
 SUPABASE_API_KEY = SUPABASE_PUBLISHABLE_KEY or SUPABASE_ANON_KEY
+SUPABASE_AUTH_TOKEN = SUPABASE_ANON_KEY or SUPABASE_PUBLISHABLE_KEY
 SUPABASE_APP_KEY = "".join(os.getenv("ARION_SUPABASE_APP_KEY", "").split())
 
 
@@ -110,7 +113,7 @@ async def _supabase_request(method: str, params: dict[str, str] | None = None,
                             payload: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     headers = {
         "apikey": SUPABASE_API_KEY,
-        "Authorization": f"Bearer {SUPABASE_API_KEY}",
+        "Authorization": f"Bearer {SUPABASE_AUTH_TOKEN}",
         "x-arion-key": SUPABASE_APP_KEY,
         "Accept": "application/json",
     }
