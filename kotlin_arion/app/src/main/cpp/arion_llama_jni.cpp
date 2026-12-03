@@ -13,11 +13,13 @@ static llama_model *g_model = nullptr;
 static llama_context *g_ctx = nullptr;
 static const llama_vocab *g_vocab = nullptr;
 static bool g_backend_ready = false;
+static uint32_t g_ctx_limit = 0;
 
 static void release_locked() {
     if (g_ctx) { llama_free(g_ctx); g_ctx = nullptr; }
     if (g_model) { llama_model_free(g_model); g_model = nullptr; }
     g_vocab = nullptr;
+    g_ctx_limit = 0;
 }
 
 static void throw_java(JNIEnv *env, const char *message) {
@@ -44,6 +46,7 @@ Java_uz_arion_ai_ArionLlamaNative_nativeLoadModel(
     g_vocab = llama_model_get_vocab(g_model);
     llama_context_params cp = llama_context_default_params();
     cp.n_ctx = static_cast<uint32_t>(std::clamp(context_tokens, 512, 4096));
+    g_ctx_limit = cp.n_ctx;
     cp.n_batch = std::min<uint32_t>(cp.n_ctx, 512);
     cp.n_ubatch = std::min<uint32_t>(cp.n_batch, 512);
     g_ctx = llama_init_from_model(g_model, cp);
@@ -73,7 +76,7 @@ Java_uz_arion_ai_ArionLlamaNative_nativeGenerate(
             static_cast<int32_t>(prompt.size()), nullptr, 0, true, true);
     if (n_prompt <= 0) { throw_java(env, "Savol tokenlarga ajratilmadi"); return nullptr; }
     const int32_t limit = std::clamp(max_new_tokens, 1, 512);
-    const uint32_t n_ctx = llama_n_ctx(g_ctx);
+    const uint32_t n_ctx = g_ctx_limit;
     if (static_cast<uint64_t>(n_prompt) + limit > n_ctx) {
         throw_java(env, "Savol va javob uzunligi model kontekstidan oshib ketdi");
         return nullptr;
