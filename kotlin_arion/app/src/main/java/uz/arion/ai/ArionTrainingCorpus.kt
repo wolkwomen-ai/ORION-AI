@@ -48,7 +48,10 @@ class ArionTrainingCorpus(
         return status()
     }
 
-    /** Returns the most relevant saved passages for local, grounded answers. */
+    /**
+     * BM25 ranks saved passages using term frequency, inverse document frequency,
+     * and passage length. This is lexical retrieval, not semantic understanding.
+     */
     @Synchronized
     fun searchRelevant(query: String, limit: Int = 3, maxChars: Int = 1600): String {
         val stopWords = setOf(
@@ -57,13 +60,13 @@ class ArionTrainingCorpus(
             "ham", "esa", "yoki", "emas", "bor", "yo‘q", "kerak", "mumkin",
             "the", "and", "for", "with", "that", "this", "from"
         )
-        val wordPattern = Regex("""[\p{L}\p{N}]{3,}""")
-        val terms = wordPattern.findAll(query.lowercase(java.util.Locale.ROOT))
+        val wordPattern = Regex("""[\\p{L}\\p{N}]{3,}""")
+        val queryTerms = wordPattern.findAll(query.lowercase(java.util.Locale.ROOT))
             .map { it.value }.filter { it !in stopWords }.toSet()
-        if (terms.isEmpty() || !corpusFile.isFile) return ""
+        if (queryTerms.isEmpty() || !corpusFile.isFile) return ""
 
         val chunks = ArrayList<String>()
-        readAll().split(Regex("""\n\s*\n""")).forEach { paragraph ->
+        readAll().split(Regex("""\\n\\s*\\n""")).forEach { paragraph ->
             var start = 0
             while (start < paragraph.length) {
                 val targetEnd = (start + 850).coerceAtMost(paragraph.length)
@@ -77,20 +80,46 @@ class ArionTrainingCorpus(
                 start = if (end <= start) targetEnd else end
             }
         }
+        if (chunks.isEmpty()) return ""
 
-        val ranked = chunks.mapIndexedNotNull { index, chunk ->
-            val words = wordPattern.findAll(chunk.lowercase(java.util.Locale.ROOT))
-                .map { it.value }.toSet()
-            val score = terms.count { it in words }
-            if (score == 0) null else Triple(score, index, chunk)
-        }.sortedWith(compareByDescending<Triple<Int, Int, String>> { it.first }.thenBy { it.second })
+        val tokenized = chunks.map { chunk ->
+            wordPattern.findAll(chunk.lowercase(java.util.Locale.ROOT))
+                .map { it.value }.toList()
+        }
+        val documentFrequency = HashMap<String, Int>()
+        tokenized.forEach { words ->
+            words.toSet().forEach { word ->
+                if (word in queryTerms) documentFrequency[word] = (documentFrequency[word] ?: 0) + 1
+            }
+        }
+        val averageLength = tokenized.map { it.size }.average().coerceAtLeast(1.0)
+        val totalDocs = chunks.size.toDouble()
+        val k1 = 1.2
+        val b = 0.75
+
+        val ranked = chunks.indices.mapNotNull { index ->
+            val words = tokenized[index]
+            val length = words.size.toDouble()
+            if (words.isEmpty()) return@mapNotNull null
+            val frequencies = words.groupingBy { it }.eachCount()
+            var score = 0.0
+            for (term in queryTerms) {
+                val tf = (frequencies[term] ?: 0).toDouble()
+                if (tf == 0.0) continue
+                val df = (documentFrequency[term] ?: 0).toDouble()
+                val idf = kotlin.math.ln(1.0 + (totalDocs - df + 0.5) / (df + 0.5))
+                score += idf * (tf * (k1 + 1.0)) /
+                    (tf + k1 * (1.0 - b + b * length / averageLength))
+            }
+            if (score <= 0.0) null else Triple(score, index, chunks[index])
+        }.sortedWith(compareByDescending<Triple<Double, Int, String>> { it.first }.thenBy { it.second })
 
         if (ranked.isEmpty()) return ""
         return buildString {
             for ((_, _, chunk) in ranked.take(limit.coerceIn(1, 5))) {
                 val remaining = maxChars - length
                 if (remaining <= 0) break
-                append("• ").append(chunk.take(remaining)).append("\n")
+                append("• ").append(chunk.take(remaining)).append("\\n")
             }
         }.trim()
     }
