@@ -1489,7 +1489,7 @@ class MainActivity : Activity() {
                         transformer.save()
                         "$rnnResult\nTransformer qisman o‘qitildi: ${transformerReport.steps} qadam, " +
                             "o‘rtacha loss ${"%.4f".format(java.util.Locale.US, transformerReport.averageLoss)}. " +
-                            "Attention va FFN qatlamlari hozircha muzlatilgan."
+                            "Faqat chiqish qatlami o‘qitildi; token embedding, attention, FFN va normalizatsiya qatlamlari muzlatilgan."
                     }
                     runOnUiThread {
                         status.text = ""
