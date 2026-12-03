@@ -132,11 +132,13 @@ class ArionTinyTransformer(
         return 0.5f * x * (1f + kotlin.math.tanh(inner))
     }
 
-    /** Returns the final hidden state. Future positions are excluded by causal attention. */
-    private fun forwardLastHidden(tokenIds: IntArray): FloatArray {
+    /** Returns the hidden state at one position; causal attention excludes all later positions. */
+    private fun forwardHiddenAt(tokenIds: IntArray, requestedPosition: Int): FloatArray {
         require(tokenIds.isNotEmpty()) { "Kirish tokenlari bo‘sh." }
         require(tokenIds.all { it in 0 until vocabularySize }) { "Token ID lug‘atdan tashqarida." }
         val ids = tokenIds.takeLast(contextLength)
+        val localPosition = requestedPosition - (tokenIds.size - ids.size)
+        require(localPosition in ids.indices) { "So‘ralgan pozitsiya kontekstdan tashqarida." }
         val states = Array(ids.size) { i ->
             FloatArray(D) { d -> embedding[ids[i] * D + d] + position[i * D + d] }
         }
@@ -179,8 +181,11 @@ class ArionTinyTransformer(
             }
         }
 
-        return layerNorm(states.last(), finalGamma, finalBeta)
+        return layerNorm(states[localPosition], finalGamma, finalBeta)
     }
+
+    private fun forwardLastHidden(tokenIds: IntArray): FloatArray =
+        forwardHiddenAt(tokenIds, tokenIds.lastIndex)
 
     private fun logitsFromHidden(hidden: FloatArray): FloatArray =
         FloatArray(vocabularySize) { token ->
@@ -190,9 +195,13 @@ class ArionTinyTransformer(
             score
         }
 
-    /** Returns next-token logits. */
+    /** Returns next-token logits at the final input position. */
     @Synchronized fun nextTokenLogits(tokenIds: IntArray): FloatArray =
         logitsFromHidden(forwardLastHidden(tokenIds))
+
+    /** Test/diagnostic seam: later tokens must not affect logits at an earlier position. */
+    @Synchronized fun nextTokenLogitsAt(tokenIds: IntArray, positionIndex: Int): FloatArray =
+        logitsFromHidden(forwardHiddenAt(tokenIds, positionIndex))
 
     /** Measures mean next-token cross-entropy on a fixed sequence without changing model weights. */
     @Synchronized fun averageNextTokenLoss(tokenIds: IntArray): Float {
