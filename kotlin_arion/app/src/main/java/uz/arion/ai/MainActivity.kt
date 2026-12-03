@@ -70,6 +70,7 @@ class MainActivity : Activity() {
     private val agentCore = ArionAgentCore()
     private val localModelRuntime by lazy { ArionLlamaCppRuntime() }
     private val arionNeuralCore by lazy { ArionNeuralCore(File(filesDir, "arion_neural/arion-phone.arn")) }
+    private val arionLocalServer by lazy { ArionLocalHttpServer(arionNeuralCore) }
     private val localModelFile by lazy {
         File(File(filesDir, "arion_models"), ArionModelStore.DEFAULT_MODEL_FILE)
     }
@@ -102,7 +103,8 @@ class MainActivity : Activity() {
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
             WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         buildScreen()
-        addMessage("ARION", "Assalomu alaykum! Men ARIONman. Sizga qanday yordam beray?")
+        arionLocalServer.start()
+        addMessage("ARION", "Assalomu alaykum! Men ARIONman. Telefon ichidagi mustaqil server ishga tushirildi.")
     }
 
     private fun buildScreen() {
@@ -2746,6 +2748,7 @@ INSONDEK SUHBAT VA MASLAHAT: suhbatni davom etayotgan muloqot deb tushuning; old
 
     override fun onDestroy() {
         liveMode = false
+        try { arionLocalServer.stop() } catch (_: Exception) {}
         try { recognizer?.destroy() } catch (_: Exception) {}
         edgePlayer?.runCatching { stop(); release() }
         edgePlayer = null
