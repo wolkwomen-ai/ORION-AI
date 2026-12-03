@@ -9,13 +9,13 @@ class ArionAdamTest {
     fun adamMovesParameterTowardQuadraticMinimum() {
         val parameters = floatArrayOf(4f, -3f)
         val optimizer = ArionAdam(parameters.size)
-        repeat(300) {
+        repeat(1000) {
             val gradients = FloatArray(parameters.size) { 2f * parameters[it] }
-            optimizer.update(parameters, gradients, 0.03f)
+            optimizer.update(parameters, gradients, 0.01f)
         }
-        assertTrue(kotlin.math.abs(parameters[0]) < 0.03f)
-        assertTrue(kotlin.math.abs(parameters[1]) < 0.03f)
-        assertEquals(300L, optimizer.stepCount)
+        assertTrue(kotlin.math.abs(parameters[0]) < 0.015f)
+        assertTrue(kotlin.math.abs(parameters[1]) < 0.015f)
+        assertEquals(1000L, optimizer.stepCount)
     }
 
     @Test
