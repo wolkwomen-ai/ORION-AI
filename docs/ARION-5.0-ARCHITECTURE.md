@@ -1,73 +1,50 @@
-# ARION 5.0 — Telefon ichidagi mustaqil tizim
+# ARION 5.0 — telefon ichidagi mustaqil tizim
 
 ## O'zgarmas maqsad
-ARIONning AI inference modeli, xotirasi, vazifalar boshqaruvi va servis qatlami bitta Samsung Galaxy A17 telefonidagi bitta Android ilova ichida ishlaydi. Asosiy ishlash uchun Groq, OpenRouter, Render, Termux, Pydroid yoki boshqa tashqi AI/server talab qilinmaydi.
+ARIONning AI modeli, inference mexanizmi, xotirasi, vazifalar boshqaruvi va lokal serveri Samsung Galaxy A17 telefonining o'zida ishlaydi. Asosiy AI suhbat Groq, OpenRouter, OpenAI, Gemini, Render, Termux, Pydroid yoki boshqa tashqi AI/serverga so'rov yubormaydi.
 
-Mavjud ARION 4.0.2 o'zgartirilmaydi. Barcha ishlar faqat `arion-independent-5.0` branchida olib boriladi. Android applicationId `uz.arion.ai` saqlanadi.
+Mavjud ARION 4.0.2 va uning release tarmog'i o'zgartirilmaydi. Ish faqat `arion-independent-5.0` branchida davom etadi. Android applicationId `uz.arion.ai` saqlanadi.
 
-## Muhim apparat chegarasi
-Sinov qurilmasi: Samsung Galaxy A17, Android 16, ARM64, 6 GB RAM.
+## Hozirgi amaliy qurilma
+- Samsung Galaxy A17, Android 16, ARM64, 6 GB RAM.
+- Model fayli app-private `filesDir/arion_neural/arion-phone.arn` ichida.
+- O'z modeli: Kotlin tilida yozilgan byte-level tokenizer + kichik Elman RNN.
+- Parametrlar: 256 byte token, 24 hidden unit; o'qitish 8 KB matn bilan cheklangan.
+- O'qitish va inference telefonning CPU'sida bajariladi.
+- Lokal HTTP server faqat `127.0.0.1:18765` ga bind qiladi; LAN yoki internet interfeysida tinglamaydi.
+- Server endpointlari: `GET /health`, `GET /model/status`.
+- Chat yo'li o'z modelga yo'naltirilgan; cloud AI fallback olib tashlangan.
 
-70B parametrli modelni 6 GB RAMli telefonda to'liq ishga tushirish amaliy emas. 4-bit quantization ham o'nlab GB saqlash joyi va RAM talab qiladi. Model faylini telefon xotirasiga yuklash uning telefonda inference qila olishini anglatmaydi.
+## Haqiqat va cheklovlar
+Bu birinchi ishlaydigan o'zimiz yozgan neyron tarmoq prototipi, lekin hozircha ChatGPT darajasidagi suhbat modeli emas. Byte-level RNN kichik matndan keyingi belgilarni taxmin qilishni o'rganadi. Kichik o'quv matni bilan mantiqiy savollarga to'g'ri javob bera olishi kutilmaydi. O'zbek tilida sifatli katta model uchun katta va huquqiy foydalanishga ruxsatli korpus, ko'p parametrli arxitektura, uzoq o'qitish va hisoblash quvvati kerak.
 
-Shu sababli ikki vazifa alohida:
-- ARION BIG: uzoq muddatli katta model yaratish va ARIONga tegishli og'irliklarni tayyorlash.
-- ARION PHONE: A17 da benchmarkdan o'tgan, telefonda to'liq ishlaydigan model nusxasi.
+6 GB RAMli telefon kichik modelni ishga tushirish, tajriba va cheklangan o'qitish uchun ishlatiladi. Katta modelni noldan o'qitish uchun uning hisoblash quvvati yetarli emas. Bu cheklovni yashirmaslik kerak.
 
-Telefon uchun aniq parametrlar soni taxmin bilan belgilanmaydi; model RAM, tezlik, qizish, batareya va o'zbek tili sifati bo'yicha qurilmada sinovdan o'tkaziladi. 70B ni noldan o'qitish uchun telefon yetarli emas; katta modelni tayyorlash uchun alohida GPU hisoblash quvvati kerak bo'ladi. Agar foydalanuvchi hech qanday alohida hisoblash qurilmasi yoki hostingni qabul qilmasa, 70B yaratish bosqichi bajarilmaydi. Buni yashirmaslik kerak.
+## Modullar
+1. **ArionNeuralCore** — byte tokenizer, RNN forward pass, backpropagation through time, sampling va o'zining `.arn` model fayl formati.
+2. **ArionLocalHttpServer** — loopback-only mini HTTP server; health va model holati.
+3. **ArionMemory** — hozirgi ilovadagi mahalliy xotira; keyingi bosqichda yagona lokal SQLite bazaga ko'chirish.
+4. **ARION Android UI** — modelni o'qitish, holatni ko'rish va chat.
+5. **Internet moduli** — keyinchalik alohida va ixtiyoriy; asosiy AI inference undan mustaqil bo'ladi.
 
-## Ichki arxitektura
+## Xavfsizlik
+- Model matni va og'irliklari internetga yuborilmaydi.
+- Server faqat 127.0.0.1 da ishlaydi.
+- Internetdagi nashr, tashqi xabar, pul o'tkazish yoki boshqa qaytarib bo'lmaydigan amal uchun alohida tasdiq kerak.
+- Model o'qitish uchun faqat foydalanuvchi foydalanishga haqli bo'lgan matn ishlatilishi kerak.
 
-### 1. ARION AI runtime
-- Android ARM64 native inference; birinchi tekshiriladigan yo'l llama.cpp Android/JNI + GGUF.
-- Model fayli APK ichiga qadoqlanmaydi; ilova modelni alohida boshqaradi va app-private storage ichida saqlaydi.
-- Runtime model metadata, fayl hajmi, checksum, xotira talabi va xatolarni tekshiradi.
-- Tashqi AI API asosiy yoki zaxira javob beruvchi sifatida ishlatilmaydi.
-- Runtime ishlamasa, ARION buni ochiq aytadi; tashqi AI ga yashirincha o'tmaydi.
+## Amalga oshirish holati
+- [x] Alohida `arion-independent-5.0` branch.
+- [x] O'zimiz yozgan kichik RNN va byte tokenizer.
+- [x] Telefonda modelni o'qitish va `.arn` formatida saqlash.
+- [x] Chatni cloud AI fallback'siz o'z modelga yo'naltirish.
+- [x] Loopback-only lokal HTTP server.
+- [x] Build konfiguratsiyasidan llama.cpp/NDK inference bog'liqligini olib tashlash.
+- [ ] CI build natijasini tekshirish.
+- [ ] Galaxy A17 fizik qurilmada o'rnatish va crash sinovi.
+- [ ] O'qitish tezligi, RAM, qizish, batareya va javob sifati benchmarki.
+- [ ] Mahalliy SQLite/Room xotira va serverni alohida Android Service qilish.
+- [ ] Kattaroq tokenizer/model arxitekturasi va sifatli o'zbekcha dataset.
+- [ ] 4.0.2 ustiga yangilashdan oldin signing key mosligini tekshirish.
 
-### 2. ARION Local Service
-- Android ilovasi ichidagi Kotlin servis va repository qatlamlari.
-- Ichki modullar to'g'ridan-to'g'ri Kotlin interfeyslari orqali gaplashadi; loopback HTTP, Termux yoki Pydroid shart emas.
-- Zarur bo'lsa Android foreground service orqali foydalanuvchi yoqqan rejalashtirilgan ishlar bajariladi.
-- Android batareya optimizatsiyasi, force-stop va qurilma o'chishi fon ishlarini to'xtatishi mumkin. 24/7 kafolat berilmaydi.
-
-### 3. ARION Memory / Database
-- Lokal SQLite/Room bazasi: suhbat, xotira, vazifalar, mahsulotlar, hisobotlar va ledger.
-- Maxfiy ma'lumotlar Android Keystore bilan shifrlanadi.
-- Moliyaviy yozuvlar append-only; daromad faqat tasdiqlangan to'lov dalili bo'lsa haqiqiy daromad deb belgilanadi.
-- Zaxira nusxa va tiklash sinovdan o'tkaziladi.
-
-### 4. ARION Agent
-- Model faqat taklif va reja beradi.
-- `ArionAgentCore` siyosati ruxsat etilgan ishlarni tekshiradi.
-- Tadqiqot, qoralama va mahalliy tahlil avtomatik bo'lishi mumkin.
-- Pul o'tkazish, real savdo, shartnoma, xavfsizlik sozlamasi, tashqi xabar yoki nashr qilish alohida tasdiq talab qiladi.
-
-### 5. Internet moduli
-- Internet mavjud bo'lsa, ARION foydalanuvchi belgilagan umumiy internet ruxsati doirasida avtomatik qidiruv/sinxronlash qilishi mumkin.
-- Internetdagi saytlar, banklar, marketpleyslar va to'lov provayderlari tashqi tizim bo'lib qoladi; ARIONning AI modeli ularga qaram bo'lmaydi.
-- Internet bo'lmasa, lokal model va ma'lumotlar bilan ishlaydi.
-- Tashqi xizmatga login, karta ma'lumotlari, maxfiy kalit yoki SMS kodni avtomatik yuborish mumkin emas.
-
-## Runtime manbalari
-- llama.cpp Android: https://github.com/ggml-org/llama.cpp/blob/master/docs/android.md
-- llama.cpp Android NDK build: https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md
-
-Runtime tanlovi va optimizatsiya faqat A17 qurilmadagi amaliy testdan keyin tasdiqlanadi.
-
-## Ish bosqichlari
-1. Mustaqil branch va arxitektura — mavjud.
-2. Lokal model runtime interfeysi va model faylini boshqarish skeleti — qo'shildi; hali inference bajarmaydi.
-3. llama.cpp JNI/NDK integratsiyasi va ARM64 build.
-4. Model tanlash, litsenziyani tekshirish va A17 benchmark.
-5. MainActivity AI oqimini lokal modelga ulash; Groq/OpenRouter oqimini olib tashlash faqat lokal inference sinovdan o'tgach.
-6. Lokal Room/SQLite xotira va servis.
-7. Internet qidiruvini AI javobidan ajratib, lokal modelga kontekst sifatida berish.
-8. Oflayn, fon rejimi, batareya, qizish va tiklash sinovlari.
-9. APK imzolash kaliti tekshirilgach, eski ilova ustiga o'rnatiladigan yangilanish.
-
-## Hozirgi holat
-- 4.0.2 manba kodi o'zgartirilmagan.
-- 5.0 branchida arxitektura hujjatlari va `ArionModelRuntime` interfeysi qo'shilgan.
-- Hali JNI kutubxonasi, model og'irliklari, ishlaydigan inference yoki yangi APK yo'q.
-- Hech bir bosqich tekshirilmaguncha tayyor deb e'lon qilinmaydi.
+Hech qaysi qurilma testi o'tmaguncha tizimni yakuniy yoki tayyor deb e'lon qilmang.
