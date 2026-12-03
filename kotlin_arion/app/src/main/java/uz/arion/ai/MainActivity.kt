@@ -59,6 +59,7 @@ class MainActivity : Activity() {
     private val agentCore = ArionAgentCore()
     private val arionNeuralCore by lazy { ArionNeuralCore(File(filesDir, "arion_neural/arion-phone.arn")) }
     private val arionLocalServer by lazy { ArionLocalHttpServer(arionNeuralCore) }
+    private val arionTrainingCorpus by lazy { ArionTrainingCorpus(File(filesDir, "arion_neural/training")) }
     private var agentLedgerLoaded = false
     private var pendingTxtContent = ""
     private var pendingTxtName = "arion_eslatma.txt"
@@ -1343,29 +1344,43 @@ class MainActivity : Activity() {
     private fun openLocalModelManager() {
         val ownReady = arionNeuralCore.isReady()
         val modelFile = File(filesDir, "arion_neural/arion-phone.arn")
-        val summary = "ARION o‘z modeli: ${if (ownReady) "o‘qitilgan" else "hali o‘qitilmagan"}" +
+        val corpus = arionTrainingCorpus.status()
+        val summary = "ARION modeli: ${if (ownReady) "o‘qitilgan" else "hali o‘qitilmagan"}" +
             "\nModel fayli: ${if (modelFile.isFile) "saqlangan" else "yo‘q"}" +
+            "\nO‘quv hujjatlari: ${corpus.documents}" +
+            "\nO‘quv xotirasi: ${corpus.bytes} / ${corpus.maxBytes} bayt" +
             "\nMahalliy server: ${if (arionLocalServer.isRunning()) "ishlayapti" else "to‘xtagan"}" +
             "\nManzil: http://127.0.0.1:18765" +
-            "\n\nBu kichik tajriba RNN modeli. U hozircha matn davom ettirishni o‘rganadi, to‘liq suhbat modeli emas."
-        val actions = arrayOf("O‘z modelimizni o‘qitish", "O‘z modelimiz holati", "Mahalliy serverni qayta ishga tushirish")
+            "\n\nBu hali kichik tajriba RNN modeli; to‘liq suhbat modeli emas. O‘quv matnlari telefonning shaxsiy xotirasida qoladi."
+        val actions = arrayOf("O‘quv matnini qo‘shish va o‘qitish", "Model va o‘quv xotirasi holati", "Mahalliy serverni qayta ishga tushirish", "O‘quv matnlarini tozalash")
         android.app.AlertDialog.Builder(this).setTitle("ARION — TELEFON ICHIDAGI TIZIM")
             .setMessage(summary).setItems(actions) { _, which ->
                 when (which) {
                     0 -> showOwnModelTrainingDialog()
                     1 -> {
-                        val info = if (ownReady) "Model yuklangan. Og‘irliklar telefon xotirasida." else "Model hali o‘qitilmagan."
-                        android.app.AlertDialog.Builder(this).setTitle("O‘Z MODELIMIZ").setMessage(info)
+                        val s = arionTrainingCorpus.status()
+                        val info = "Model: ${if (arionNeuralCore.isReady()) "o‘qitilgan" else "hali o‘qitilmagan"}\n" +
+                            "O‘quv hujjatlari: ${s.documents}\nSaqlangan matn: ${s.bytes} bayt\n" +
+                            "Model fayli: ${if (modelFile.isFile) modelFile.length() else 0} bayt\n" +
+                            "Barcha ma’lumotlar ilovaning ichki xotirasida."
+                        android.app.AlertDialog.Builder(this).setTitle("ARION HOLATI").setMessage(info)
                             .setPositiveButton("YOPISH", null).show()
                     }
                     2 -> { arionLocalServer.stop(); arionLocalServer.start(); Toast.makeText(this, "Mahalliy server qayta ishga tushirildi", Toast.LENGTH_SHORT).show() }
+                    3 -> android.app.AlertDialog.Builder(this)
+                        .setTitle("O‘QUV MATNLARINI TOZALASH")
+                        .setMessage("Saqlangan o‘quv matnlari o‘chiriladi. O‘qitilgan model vaznlari o‘chmaydi.")
+                        .setPositiveButton("TOZALASH") { _, _ ->
+                            arionTrainingCorpus.clear()
+                            Toast.makeText(this, "O‘quv matnlari tozalandi", Toast.LENGTH_SHORT).show()
+                        }.setNegativeButton("BEKOR", null).show()
                 }
             }.setNegativeButton("YOPISH", null).show()
     }
 
     private fun showOwnModelTrainingDialog() {
         val editor = EditText(this).apply {
-            hint = "Bu yerga o‘zbekcha matn joylang. Yaxshisi savol-javob ko‘rinishidagi, sifatli va o‘zingiz foydalanishga haqli bo‘lgan matn. Kamida 300 bayt."
+            hint = "O‘zingiz yozgan yoki foydalanishga huquqingiz bor o‘zbekcha matnni kiriting. Savol-javob, izoh va tushuntirishlar foydali. Kamida 80 ta belgi."
             minLines = 8
             maxLines = 14
             gravity = Gravity.TOP
@@ -1376,29 +1391,38 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(8), dp(18), dp(4))
             addView(TextView(this@MainActivity).apply {
-                text = "Matn telefonda qayta ishlanadi. Internetga yuborilmaydi. Hozirgi kichik tajriba modeli faqat matn davom ettirishni o‘rganadi; ChatGPT darajasidagi tushunish hali yo‘q."
+                text = "Matn avval telefonning o‘z xotirasiga qo‘shiladi. Keyin saqlangan korpusning oxirgi 64 KB qismi modelga o‘rgatiladi. Yangi o‘qitish avvalgi vaznlarni saqlab davom etadi. Bu hozircha kichik RNN tajribasi, kuchli suhbat AI emas."
                 textSize = 12f
                 setTextColor(Color.DKGRAY)
             })
             addView(editor, LinearLayout.LayoutParams(-1, dp(220)))
         }
-        val dialog = android.app.AlertDialog.Builder(this).setTitle("ARION — O‘Z MODELINI O‘QITISH")
-            .setView(box).setPositiveButton("O‘QITISH", null).setNegativeButton("BEKOR", null).create()
+        val dialog = android.app.AlertDialog.Builder(this).setTitle("ARION — BILIM QO‘SHISH")
+            .setView(box).setPositiveButton("SAQLASH VA O‘QITISH", null).setNegativeButton("BEKOR", null).create()
         dialog.setOnShowListener {
             dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val trainingText = editor.text.toString()
-                if (trainingText.toByteArray(Charsets.UTF_8).size < 300) {
-                    editor.error = "Kamida 300 bayt matn kiriting"
+                try {
+                    arionTrainingCorpus.add(trainingText)
+                } catch (e: Exception) {
+                    editor.error = e.message ?: "Matnni saqlab bo‘lmadi"
                     return@setOnClickListener
                 }
                 dialog.dismiss()
-                status.text = "ARION o‘z neyron modelini telefonda o‘qityapti…"
+                status.text = "ARION saqlangan bilimlar asosida o‘qiyapti…"
                 thread(name = "arion-own-training") {
-                    val result = runCatching { arionNeuralCore.train(trainingText, 3) }
+                    val result = runCatching {
+                        val all = arionTrainingCorpus.readAll()
+                        val bytes = all.toByteArray(Charsets.UTF_8)
+                        val trainText = String(bytes.takeLast(64 * 1024).toByteArray(), Charsets.UTF_8)
+                        arionNeuralCore.train(trainText, 1)
+                    }
                     runOnUiThread {
                         status.text = ""
-                        val message = result.getOrElse { "O‘qitish xatosi: ${it.message}" }
-                        android.app.AlertDialog.Builder(this).setTitle("ARION O‘QITISH NATIJASI")
+                        val s = arionTrainingCorpus.status()
+                        val message = result.getOrElse { "O‘qitish xatosi: ${it.message}" } +
+                            "\n\nSaqlangan hujjatlar: ${s.documents}\nKorpus hajmi: ${s.bytes} bayt"
+                        android.app.AlertDialog.Builder(this).setTitle("ARION O‘QITISH HOLATI")
                             .setMessage(message).setPositiveButton("YOPISH", null).show()
                     }
                 }
