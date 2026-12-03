@@ -28,7 +28,7 @@ android {
     buildTypes {
         debug {
             // Install beside the user's stable uz.arion.ai 4.0.2; never require uninstalling it.
-            applicationIdSuffix '.lab501'
+            applicationIdSuffix '.lab502'
         }
         release {
             signingConfig signingConfigs.release
