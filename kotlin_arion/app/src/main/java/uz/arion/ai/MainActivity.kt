@@ -68,6 +68,10 @@ class MainActivity : Activity() {
     private var voicePaused = false
     private var agentMode = false
     private val agentCore = ArionAgentCore()
+    private val localModelRuntime by lazy { ArionLlamaCppRuntime() }
+    private val localModelFile by lazy {
+        File(File(filesDir, "arion_models"), ArionModelStore.DEFAULT_MODEL_FILE)
+    }
     private var agentLedgerLoaded = false
     private var pendingTxtContent = ""
     private var pendingTxtName = "arion_eslatma.txt"
@@ -337,6 +341,7 @@ class MainActivity : Activity() {
         item("🧠", "O‘zini rivojlantirish") { openSelfDevelopment() }
         item("✦", "Agent rejimi") { toggleAgentMode() }
         item("🧠", "Mustaqil agent markazi") { openAgentCenter() }
+        item("🧠", "ARION telefon modeli") { openLocalModelManager() }
         item("📦", "Mahsulotlar va sotuv") { showCloudBusinessDashboard() }
         item("💰", "Daromad imkoniyatlari") { openIncomeOpportunities() }
         item("🕶", "Maxfiy brend va biznes profili") { openPrivateBusinessProfile() }
@@ -2040,6 +2045,16 @@ class MainActivity : Activity() {
 
     private fun askBackend(question: String, speakAnswer: Boolean) {
         if (handleDeviceCommand(question)) return
+        val localOnly = getSharedPreferences("arion_local_ai", Context.MODE_PRIVATE)
+            .getBoolean("local_only", false)
+        if (localOnly || localModelRuntime.state().status == ArionModelStatus.LOADED) {
+            if (localModelRuntime.state().status != ArionModelStatus.LOADED) {
+                addMessage("ARION", "Mahalliy rejim yoqilgan, ammo model yuklanmagan. Menyudan «ARION telefon modeli» bo‘limiga kirib modelni yuklang.")
+                return
+            }
+            askLocalBackend(question, speakAnswer)
+            return
+        }
         val apiKey = readApiKey()
         if (apiKey.isNullOrBlank()) {
             showApiKeyDialog { askBackend(question, speakAnswer) }
