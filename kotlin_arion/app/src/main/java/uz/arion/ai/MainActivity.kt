@@ -2101,6 +2101,7 @@ class MainActivity : Activity() {
         try { localTts?.stop(); localTts?.shutdown() } catch (_: Exception) {}
         localTts = null
         localTtsReady = false
+        thread(name = "arion-gguf-release") { runCatching { ArionLlamaEngine.close() } }
 
         super.onDestroy()
     }
