@@ -1317,6 +1317,28 @@ class MainActivity : Activity() {
                     Toast.makeText(this, "TXT saqlash xatosi: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
                 }
             }
+            706 -> {
+                try {
+                    val bytes = contentResolver.openInputStream(uri)?.use { stream ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val buffer = ByteArray(8192)
+                        var total = 0
+                        while (true) {
+                            val count = stream.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            require(total <= 2 * 1024 * 1024) { "TXT fayl 2 MB dan katta." }
+                            out.write(buffer, 0, count)
+                        }
+                        out.toByteArray()
+                    } ?: throw IllegalStateException("Faylni o‘qib bo‘lmadi")
+                    val text = String(bytes, Charsets.UTF_8)
+                    val result = arionTrainingCorpus.add(text)
+                    Toast.makeText(this, "TXT ARION o‘quv xotirasiga qo‘shildi. Hujjatlar: ${result.documents}", Toast.LENGTH_LONG).show()
+                } catch (e: Exception) {
+                    Toast.makeText(this, "TXT import xatosi: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
         }
     }
 
@@ -1407,14 +1429,25 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(8), dp(18), dp(4))
             addView(TextView(this@MainActivity).apply {
-                text = "Matn avval telefonning o‘z xotirasiga qo‘shiladi. Keyin saqlangan korpusning oxirgi 64 KB qismi modelga o‘rgatiladi. Yangi o‘qitish avvalgi vaznlarni saqlab davom etadi. Bu hozircha kichik RNN tajribasi, kuchli suhbat AI emas."
+                text = "Matnni shu yerga yozing yoki telefon xotirasidan TXT fayl import qiling. Matn ARIONning ichki xotirasiga saqlanadi; keyin model o‘qitiladi. Hozirgi model kichik tajribaviy RNN, kuchli suhbat AI emas."
                 textSize = 12f
                 setTextColor(Color.DKGRAY)
             })
             addView(editor, LinearLayout.LayoutParams(-1, dp(220)))
         }
         val dialog = android.app.AlertDialog.Builder(this).setTitle("ARION — BILIM QO‘SHISH")
-            .setView(box).setPositiveButton("SAQLASH VA O‘QITISH", null).setNegativeButton("BEKOR", null).create()
+            .setView(box).setPositiveButton("SAQLASH VA O‘QITISH", null)
+            .setNeutralButton("TELEFONDAN TXT OLISH") { _, _ ->
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "text/plain"
+                }
+                try {
+                    startActivityForResult(intent, 706)
+                } catch (e: Exception) {
+                    Toast.makeText(this, "TXT tanlash oynasi ochilmadi: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }.setNegativeButton("BEKOR", null).create()
         dialog.setOnShowListener {
             dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val trainingText = editor.text.toString()
