@@ -1497,14 +1497,19 @@ class MainActivity : Activity() {
                         require(trainText.toByteArray(Charsets.UTF_8).size >= 512) {
                             "BPE uchun kamida 512 bayt o‘quv matni kerak."
                         }
-                        // Birinchi lug‘at kichik va telefon uchun cheklangan; keyingi o‘qitishlar
-                        // aynan shu lug‘atdan foydalanib model vaznlarini davom ettiradi.
-                        if (!tokenizerPath.isFile) {
-                            ArionBpeTokenizer.train(trainText.take(4000), 384).save(tokenizerPath)
+                        val transformerFile = File(filesDir, "arion_neural/arion-transformer.arn")
+                        // Rebuild the initial vocabulary after enough new text has accumulated.
+                        val currentTokenizer = if (tokenizerPath.isFile) {
+                            runCatching { ArionBpeTokenizer.load(tokenizerPath) }.getOrNull()
+                        } else null
+                        val corpusBytes = trainText.toByteArray(Charsets.UTF_8).size
+                        if (currentTokenizer == null ||
+                            (corpusBytes >= 4096 && currentTokenizer.vocabularySize < 512)) {
+                            transformerFile.delete()
+                            ArionBpeTokenizer.train(trainText.take(48 * 1024), 512).save(tokenizerPath)
                         }
                         val rnnResult = arionBpeNeuralCore.train(trainText.take(12000), 1)
                         val tokenizer = ArionBpeTokenizer.load(tokenizerPath)
-                        val transformerFile = File(filesDir, "arion_neural/arion-transformer.arn")
                         val transformer = ArionTinyTransformer(
                             transformerFile, tokenizerPath, tokenizer.vocabularySize, 64
                         )
@@ -1516,8 +1521,9 @@ class MainActivity : Activity() {
                         val trainingTokens = tokenIds.copyOfRange(0, splitAt)
                         val validationTokens = tokenIds.copyOfRange(splitAt - 1, tokenIds.size)
                         val validationBefore = transformer.averageNextTokenLoss(validationTokens)
+                        val trainingSteps = ((corpusBytes / 2048) * 32).coerceIn(32, 256)
                         val transformerReport = transformer.trainFullModel(
-                            trainingTokens, steps = 32, learningRate = 0.0003f
+                            trainingTokens, steps = trainingSteps, learningRate = 0.0003f
                         )
                         val validationAfter = transformer.averageNextTokenLoss(validationTokens)
                         transformer.save()
