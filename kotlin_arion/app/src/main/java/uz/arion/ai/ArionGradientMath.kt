@@ -139,4 +139,101 @@ internal object ArionGradientMath {
         val innerDerivative = c * (1f + 3f * 0.044715f * x2)
         return 0.5f * (1f + t) + 0.5f * value * (1f - t * t) * innerDerivative
     }
+
+    data class CausalAttentionCache(
+        val query: FloatArray,
+        val keys: Array<FloatArray>,
+        val values: Array<FloatArray>,
+        val probabilities: Array<FloatArray>,
+        val headCount: Int,
+        val headDimension: Int
+    )
+    data class CausalAttentionBackward(
+        val queryGradient: FloatArray,
+        val keyGradients: Array<FloatArray>,
+        val valueGradients: Array<FloatArray>
+    )
+
+    /**
+     * One causal attention query across its visible key/value prefix.
+     * Layout is concatenated heads: [headCount * headDimension].
+     * This primitive is suitable for accumulating gradients over query positions.
+     */
+    fun causalAttentionForward(
+        query: FloatArray,
+        keys: Array<FloatArray>,
+        values: Array<FloatArray>,
+        headCount: Int
+    ): Pair<FloatArray, CausalAttentionCache> {
+        require(keys.isNotEmpty() && keys.size == values.size)
+        require(headCount > 0 && query.isNotEmpty() && query.size % headCount == 0)
+        val dimension = query.size / headCount
+        require(keys.all { it.size == query.size } && values.all { it.size == query.size })
+        val probabilities = Array(headCount) { FloatArray(keys.size) }
+        val output = FloatArray(query.size)
+        val scale = sqrt(dimension.toFloat())
+        for (head in 0 until headCount) {
+            val offset = head * dimension
+            val scores = FloatArray(keys.size)
+            var maxScore = -Float.MAX_VALUE
+            for (s in keys.indices) {
+                var dot = 0f
+                for (d in 0 until dimension) dot += query[offset + d] * keys[s][offset + d]
+                scores[s] = dot / scale
+                if (scores[s] > maxScore) maxScore = scores[s]
+            }
+            var denominator = 0.0
+            for (s in scores.indices) {
+                scores[s] = exp((scores[s] - maxScore).toDouble()).toFloat()
+                denominator += scores[s].toDouble()
+            }
+            for (s in scores.indices) {
+                val probability = (scores[s].toDouble() / denominator).toFloat()
+                probabilities[head][s] = probability
+                for (d in 0 until dimension) {
+                    output[offset + d] += probability * values[s][offset + d]
+                }
+            }
+        }
+        return output to CausalAttentionCache(
+            query.copyOf(), Array(keys.size) { keys[it].copyOf() },
+            Array(values.size) { values[it].copyOf() }, probabilities, headCount, dimension
+        )
+    }
+
+    fun causalAttentionBackward(
+        outputGradient: FloatArray,
+        cache: CausalAttentionCache
+    ): CausalAttentionBackward {
+        require(outputGradient.size == cache.query.size)
+        val queryGradient = FloatArray(cache.query.size)
+        val keyGradients = Array(cache.keys.size) { FloatArray(cache.query.size) }
+        val valueGradients = Array(cache.values.size) { FloatArray(cache.query.size) }
+        val scale = sqrt(cache.headDimension.toFloat())
+        for (head in 0 until cache.headCount) {
+            val offset = head * cache.headDimension
+            val probabilities = cache.probabilities[head]
+            val probabilityGradients = FloatArray(cache.keys.size)
+            var weightedProbabilityGradient = 0f
+            for (s in cache.keys.indices) {
+                var dot = 0f
+                for (d in 0 until cache.headDimension) {
+                    dot += outputGradient[offset + d] * cache.values[s][offset + d]
+                    valueGradients[s][offset + d] += probabilities[s] * outputGradient[offset + d]
+                }
+                probabilityGradients[s] = dot
+                weightedProbabilityGradient += probabilities[s] * dot
+            }
+            for (s in cache.keys.indices) {
+                val scoreGradient = probabilities[s] *
+                    (probabilityGradients[s] - weightedProbabilityGradient)
+                for (d in 0 until cache.headDimension) {
+                    queryGradient[offset + d] += scoreGradient * cache.keys[s][offset + d] / scale
+                    keyGradients[s][offset + d] += scoreGradient * cache.query[offset + d] / scale
+                }
+            }
+        }
+        return CausalAttentionBackward(queryGradient, keyGradients, valueGradients)
+    }
+
 }
