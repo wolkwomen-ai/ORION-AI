@@ -15,7 +15,12 @@ import kotlin.concurrent.thread
  * Loopback-only HTTP endpoint owned by ARION.
  * It binds exclusively to 127.0.0.1 and never exposes the model to the LAN.
  */
-class ArionLocalHttpServer(private val core: ArionBpeNeuralCore, private val port: Int = 18765) {
+class ArionLocalHttpServer(
+    private val core: ArionBpeNeuralCore,
+    private val port: Int = 18765,
+    private val transformer: ArionTinyTransformer? = null,
+    private val tokenizer: ArionBpeTokenizer? = null
+) {
     @Volatile private var server: ServerSocket? = null
     @Volatile private var active = false
 
@@ -87,6 +92,60 @@ class ArionLocalHttpServer(private val core: ArionBpeNeuralCore, private val por
                         JSONObject().put("service", "ARION local server").put("status", "ok").put("bind", "127.0.0.1")
                     method == "GET" && path == "/model/status" ->
                         JSONObject().put("model", "ARION BPE Neural Core v1").put("trained", core.isReady())
+                    method == "GET" && path == "/transformer/status" -> {
+                        val model = transformer
+                        JSONObject()
+                            .put("model", "ARION Tiny Transformer")
+                            .put("available", model != null && tokenizer != null)
+                            .put("trained", model?.isFullyTrained() == true)
+                            .put("training_steps", model?.fullTrainingStepCount() ?: 0L)
+                            .put("description", model?.modelDescription() ?: "Tokenizer yoki Transformer fayli topilmadi.")
+                    }
+                    method == "POST" && path == "/transformer/generate" -> {
+                        val length = headers["content-length"]?.toIntOrNull() ?: -1
+                        if (length !in 1..8_192) {
+                            respond(socket, 411, "Length Required", JSONObject().put("error", "Content-Length 1–8192 bayt bo‘lishi kerak."))
+                            return
+                        }
+                        val body = ByteArray(length)
+                        var offset = 0
+                        while (offset < length) {
+                            val count = input.read(body, offset, length - offset)
+                            if (count < 0) {
+                                respond(socket, 400, "Bad Request", JSONObject().put("error", "So‘rov tanasi to‘liq kelmadi."))
+                                return
+                            }
+                            offset += count
+                        }
+                        val model = transformer
+                        val bpe = tokenizer
+                        if (model == null || bpe == null || !model.isFullyTrained()) {
+                            respond(socket, 503, "Service Unavailable", JSONObject().put("error", "Transformer hali to‘liq o‘qitilmagan."))
+                            return
+                        }
+                        val requestJson = runCatching { JSONObject(String(body, StandardCharsets.UTF_8)) }.getOrElse {
+                            respond(socket, 400, "Bad Request", JSONObject().put("error", "JSON formati noto‘g‘ri."))
+                            return
+                        }
+                        val prompt = requestJson.optString("prompt", "").trim()
+                        if (prompt.isBlank()) {
+                            respond(socket, 400, "Bad Request", JSONObject().put("error", "prompt bo‘sh bo‘lmasligi kerak."))
+                            return
+                        }
+                        val promptIds = bpe.encode(prompt).takeLast(64).toIntArray()
+                        if (promptIds.isEmpty()) {
+                            respond(socket, 400, "Bad Request", JSONObject().put("error", "Prompt tokenlarga ajratilmadi."))
+                            return
+                        }
+                        val maxTokens = requestJson.optInt("max_tokens", 16).coerceIn(1, 32)
+                        val generated = model.generate(promptIds, maxTokens)
+                        val answer = bpe.decode(generated.copyOfRange(promptIds.size, generated.size))
+                        JSONObject()
+                            .put("text", answer)
+                            .put("model", "ARION Tiny Transformer")
+                            .put("experimental", true)
+                            .put("warning", "Bu kichik tajriba modeli; javob fakt sifatida tasdiqlanmagan.")
+                    }
                     method == "POST" && path == "/generate" -> {
                         val length = headers["content-length"]?.toIntOrNull() ?: -1
                         if (length !in 1..16_384) {
@@ -121,7 +180,7 @@ class ArionLocalHttpServer(private val core: ArionBpeNeuralCore, private val por
                         JSONObject().put("text", generated).put("model", "ARION BPE Neural Core v1")
                     }
                     else -> {
-                        respond(socket, 404, "Not Found", JSONObject().put("error", "Mavjud: GET /health, GET /model/status, POST /generate"))
+                        respond(socket, 404, "Not Found", JSONObject().put("error", "Mavjud: GET /health, GET /model/status, GET /transformer/status, POST /generate, POST /transformer/generate"))
                         return
                     }
                 }
