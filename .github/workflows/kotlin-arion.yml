@@ -33,6 +33,12 @@ jobs:
       - name: Install Android SDK
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
+      - name: Install native build tools
+        run: sdkmanager "ndk;27.2.12479018" "cmake;3.22.1"
+
+      - name: Fetch llama.cpp source
+        run: git clone --depth 1 https://github.com/ggml-org/llama.cpp.git kotlin_arion/app/src/main/cpp/llama.cpp
+
       - name: Prepare persistent signing key
         env:
           ARION_KEYSTORE_BASE64: ${{ secrets.ARION_KEYSTORE_BASE64 }}
