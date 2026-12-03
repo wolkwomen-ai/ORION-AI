@@ -6,6 +6,7 @@ prospects. Configure TELEGRAM_BOT_TOKEN and TELEGRAM_WEBHOOK_SECRET in Render.
 from __future__ import annotations
 
 import hmac
+import html
 import logging
 import secrets
 import os
@@ -22,6 +23,7 @@ logger = logging.getLogger(__name__)
 BOT_TOKEN = "".join(os.getenv("TELEGRAM_BOT_TOKEN", "").split())
 WEBHOOK_SECRET = "".join(os.getenv("TELEGRAM_WEBHOOK_SECRET", "").split())
 API_TOKEN = "".join(os.getenv("ARION_API_TOKEN", "").split())
+OPERATOR_CHAT_ID = "".join(os.getenv("TELEGRAM_OPERATOR_CHAT_ID", "").split())
 DB_PATH = os.getenv("ARION_DB_PATH", "./arion.sqlite3")
 
 WELCOME = (
@@ -206,6 +208,8 @@ async def telegram_webhook(request: Request):
         await _send(chat_id, SERVICES)
     elif command == "/help":
         await _send(chat_id, HELP)
+    elif command in ("/myid", "/myid@arionstudio2026bot"):
+        await _send(chat_id, f"Sizning Telegram chat ID: <code>{int(chat_id)}</code>\\nBu raqamni hech kimga ommaviy joylamang.")
     elif command == "/order":
         await _send(
             chat_id,
@@ -222,7 +226,7 @@ async def telegram_webhook(request: Request):
         # Treat a normal private message as an order/request and persist it.
         conn = _db()
         try:
-            conn.execute(
+            cur = conn.execute(
                 """INSERT INTO telegram_orders
                    (telegram_user_id, username, full_name, message, created_at)
                    VALUES(?,?,?,?,?)""",
@@ -234,9 +238,28 @@ async def telegram_webhook(request: Request):
                     datetime.now(timezone.utc).isoformat(),
                 ),
             )
+            order_id = cur.lastrowid
             conn.commit()
         finally:
             conn.close()
+        if OPERATOR_CHAT_ID:
+            try:
+                operator_id = int(OPERATOR_CHAT_ID)
+                customer_name = " ".join(x for x in [user.get("first_name"), user.get("last_name")] if x) or "Noma’lum"
+                username = str(user.get("username") or "")
+                customer_ref = f"@{html.escape(username)}" if username else "username yo‘q"
+                notice = (
+                    f"🔔 <b>Yangi ARION buyurtmasi #{order_id}</b>\\n\\n"
+                    f"👤 Mijoz: {html.escape(customer_name)}\\n"
+                    f"📨 Telegram: {customer_ref}\\n"
+                    f"🆔 Mijoz ID: <code>{int(user.get('id') or chat_id)}</code>\\n\\n"
+                    f"📝 <b>Buyurtma:</b>\\n{html.escape(text[:3500])}"
+                )
+                await _send(operator_id, notice)
+            except (ValueError, HTTPException) as exc:
+                logger.error("Operator notification failed: %s", type(exc).__name__)
+        else:
+            logger.warning("Order %s saved; operator chat ID is not configured", order_id)
         await _send(
             chat_id,
             "✅ Xabaringiz ARION buyurtmalar ro‘yxatiga saqlandi. "
