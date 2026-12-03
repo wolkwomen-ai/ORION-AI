@@ -58,6 +58,20 @@ class ArionTinyTransformerTest {
     }
 
     @Test
+    fun causalAttentionDoesNotLetFutureTokensChangeEarlierLogits() {
+        val tokenizer = tokenizerFile()
+        val model = ArionTinyTransformer(File(temporaryFolder.root, "causal.arn"), tokenizer, 300, 16)
+        val prefix = intArrayOf(10, 11, 12)
+        val withFuture = intArrayOf(10, 11, 12, 13, 14)
+        val expected = model.nextTokenLogits(prefix)
+        val actual = model.nextTokenLogitsAt(withFuture, positionIndex = 2)
+        assertEquals(expected.size, actual.size)
+        for (i in expected.indices) {
+            assertEquals("causal[$i]", expected[i].toDouble(), actual[i].toDouble(), 0.000001)
+        }
+    }
+
+    @Test
     fun tokenizerMismatchRejectsCheckpointAndReportsReason() {
         val tokenizer = tokenizerFile()
         val modelFile = File(temporaryFolder.root, "model.arn")
