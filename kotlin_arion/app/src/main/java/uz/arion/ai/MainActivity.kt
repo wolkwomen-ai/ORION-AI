@@ -1509,12 +1509,12 @@ class MainActivity : Activity() {
                     }
                 } else {
                     val prompt = buildString {
-                        append("O‘zbek tilida yoz. Ma’lumot yetarli bo‘lmasa, bilmasligingni ay.\\n")
-                        if (memory.isNotBlank()) append("Foydalanuvchi xotirasi: ").append(memory).append("\\n")
-                        append("Saqlangan o‘quv matnlaridan mos parcha topilmadi. Umumiy taxminni fakt deb ko‘rsatma.\\n")
-                        append("Savol: ").append(question).append("\\nARION JAVOBI:")
+                        append("O‘zbek tilida yoz. Ma’lumot yetarli bo‘lmasa, bilmasligingni ay.\n")
+                        if (memory.isNotBlank()) append("Foydalanuvchi xotirasi: ").append(memory).append("\n")
+                        append("Saqlangan o‘quv matnlaridan mos parcha topilmadi. Umumiy taxminni fakt deb ko‘rsatma.\n")
+                        append("Savol: ").append(question).append("\nARION JAVOBI:")
                     }
-                    "Tajriba modelining javobi (ishonchliligi cheklangan):\\n" +
+                    "Tajriba modelining javobi (ishonchliligi cheklangan):\n" +
                         arionBpeNeuralCore.generate(prompt, 240)
                             .ifBlank { "Model hozircha javob yarata olmadi." }
                 }
