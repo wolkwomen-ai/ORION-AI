@@ -341,7 +341,6 @@ class MainActivity : Activity() {
         item("✦", "Agent rejimi") { toggleAgentMode() }
         item("🧠", "Mustaqil agent markazi") { openAgentCenter() }
         item("🧠", "ARION telefon modeli") { openLocalModelManager() }
-        item("📦", "Mahsulotlar va sotuv") { showCloudBusinessDashboard() }
         item("💰", "Daromad imkoniyatlari") { openIncomeOpportunities() }
         item("🕶", "Maxfiy brend va biznes profili") { openPrivateBusinessProfile() }
         item("🔐", "VPN sozlamalari") { openVpnSettings() }
@@ -547,11 +546,6 @@ class MainActivity : Activity() {
             panel.addView(v, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         }
         card("🚀  Daromad biznesini rejalash", "Brend nomi ostida xizmat yoki raqamli mahsulot loyihasini boshlash") { startIncomeBusinessPlan() }
-        card("☁️  Bulutli mustaqil agent", "Serverga ulanib, ARIONning doimiy tadqiqot agentini boshqarish") { openRemoteAgentSettings() }
-        card("▶️  Mustaqil agentni ishga tushirish", "Saqlangan biznes profilingizni serverga yuboradi va birinchi siklni boshlaydi") { startRemoteAgent() }
-        card("📡  Bulutli agent holati", "Oxirgi sikl, vazifalar va server holatini ko‘rish") { showRemoteAgentStatus() }
-        card("📊  Kunlik haqiqiy hisobot", "Bajarilgan vazifalar, tayyor mahsulotlar va qayd qilingan pul") { showOwnerReport() }
-        card("📦  Mahsulotlar va sotuv holati", "Mahsulotlar, narx takliflari, to‘lov ulanishi va saqlash holati") { showCloudBusinessDashboard() }
         card("🕶  Maxfiy biznes profilini sozlash", "Ommaviy brend nomi va ish yo‘nalishini shifrlab saqlash") { openPrivateBusinessProfile() }
         card("＋  Yangi agent topshirig‘i", "Tadqiqot, xabar qoralamasi yoki buyurtma loyihasi") { showAgentTaskDialog() }
         card("📒  Daromad yoki xarajat kiritish", "Summalar telefonda saqlanadi") { showAgentLedgerDialog() }
@@ -966,39 +960,24 @@ class MainActivity : Activity() {
     // 3.6: read-only research and local drafting now execute instead of merely being stored.
     // Messages, orders, money transfers, contracts and real trades are never submitted automatically.
     private fun executeAgentTask(task: AgentTask) {
-        val apiKey = readApiKey()
-        if (apiKey.isNullOrBlank()) {
-            showApiKeyDialog { executeAgentTask(task) }
+        if (!arionNeuralCore.isReady()) {
+            addMessage("ARION", "Mahalliy agent topshiriqlarini bajarish uchun avval o‘z modelimizni o‘qiting.")
             return
         }
-        status.text = "ARION topshiriqni bajaryapti…"
-        thread(name = "arion-agent-task") {
+        status.text = "ARION mahalliy topshiriqni bajaryapti…"
+        thread(name = "arion-local-agent-task") {
             val completed = agentCore.execute(task.id, object : AgentActionExecutor {
                 override fun execute(action: AgentAction): String {
-                    val research = if (action.type == AgentActionType.RESEARCH) searchWeb(action.details) else ""
-                    val system = if (action.type == AgentActionType.RESEARCH) {
-                        "Siz ARION agentisiz. Quyidagi haqiqiy qidiruv natijalariga tayangan holda topshiriqni bajaring. Manbalarni va URLlarni saqlang. Tasdiqlanmagan faktni aniq belgilang. O‘zbek tilida amaliy natija yozing.\n\nQIDIRUV NATIJALARI:\n$research"
-                    } else {
-                        "Siz ARION agentisiz. Faqat foydalanuvchi so‘ragan xabar yoki buyurtma loyihasining qoralamasini tayyorlang. Hech kimga yubormang, buyurtma bermang, akkauntga kirmang. Natijani o‘zbek tilida tayyor matn ko‘rinishida bering."
-                    }
-                    val messages = org.json.JSONArray()
-                        .put(JSONObject().put("role", "system").put("content", system))
-                        .put(JSONObject().put("role", "user").put("content", action.details))
-                    val payload = JSONObject().put("model", groqModel).put("messages", messages)
-                        .put("temperature", 0.2).put("max_completion_tokens", 1400)
-                        .put("reasoning_effort", "none")
-                    val response = aiCompletion(apiKey, payload)
-                    return response.getJSONArray("choices").getJSONObject(0)
-                        .getJSONObject("message").optString("content", "").trim()
-                        .ifBlank { "AI bo‘sh natija qaytardi." }
+                    val prompt = "Sen ARIONning telefon ichidagi tajriba modelisan. Quyidagi vazifa uchun qisqa qoralama tuz. Faktlarni to‘qima; internetdan tekshirdim deb aytma.\nVazifa: ${action.title}\nTafsilot: ${action.details}\nNatija:"
+                    return arionNeuralCore.generate(prompt, 240)
                 }
             })
             runOnUiThread {
                 status.text = ""
                 if (completed.state == AgentTaskState.COMPLETED) {
-                    addMessage("ARION", "✅ ${task.action.title}\n\n${completed.result}")
+                    addMessage("ARION", "Mahalliy topshiriq natijasi (tajriba modeli):\n\n${completed.result}")
                 } else {
-                    addMessage("ARION", "❌ Topshiriq bajarilmadi: ${completed.result ?: completed.state}")
+                    addMessage("ARION", "Topshiriq bajarilmadi: ${completed.result ?: completed.state}")
                 }
             }
         }
@@ -1469,7 +1448,8 @@ class MainActivity : Activity() {
 
     private fun showDevelopmentDiagnostics() {
         val prefs = getSharedPreferences("arion_development", Context.MODE_PRIVATE)
-        val apiReady = !readApiKey().isNullOrBlank()
+        val ownModelReady = arionNeuralCore.isReady()
+        val localServerReady = arionLocalServer.isRunning()
         val micReady = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val speechReady = SpeechRecognizer.isRecognitionAvailable(this)
         val learningCount = prefs.getString("learning_notes", "").orEmpty()
@@ -1481,12 +1461,13 @@ class MainActivity : Activity() {
             packageManager.getPackageInfo(packageName, 0).versionName ?: "noma’lum"
         } catch (_: Exception) { "noma’lum" }
         val report = "Ilova versiyasi: $version\n" +
-            "Groq API kaliti: " + (if (apiReady) "saqlangan ✓" else "kiritilmagan !") + "\n" +
+            "ARION o‘z modeli: " + (if (ownModelReady) "o‘qitilgan ✓" else "hali o‘qitilmagan !") + "\n" +
+            "Telefon ichidagi server: " + (if (localServerReady) "ishlayapti ✓" else "to‘xtagan !") + "\n" +
             "Mikrofon ruxsati: " + (if (micReady) "berilgan ✓" else "berilmagan !") + "\n" +
             "Ovoz aniqlash xizmati: " + (if (speechReady) "mavjud ✓" else "topilmadi !") + "\n" +
             "Saqlangan bilimlar: $learningCount ta\n" +
             "Fikr va xatolar: $feedbackCount ta\n\n" +
-            "Eslatma: bu mahalliy tekshiruv. Groq serveriga haqiqiy so‘rov yuborib tekshirish alohida amalga oshiriladi."
+            "Tekshiruv telefon ichida bajarildi; tashqi AI API chaqirilmadi."
         android.app.AlertDialog.Builder(this)
             .setTitle("ARION DIAGNOSTIKASI")
             .setMessage(report)
@@ -1568,7 +1549,7 @@ class MainActivity : Activity() {
         }
         android.app.AlertDialog.Builder(this)
             .setTitle("ARION — INTERNET TADQIQOTI")
-            .setMessage("ARION internetdan manbalarni qidiradi va natijalarni shu suhbatda tahlil qiladi.")
+            .setMessage("Bu bo‘lim hozircha internetga ulanmaydi. Savolni telefon ichidagi ARION modeliga beradi.")
             .setView(queryInput)
             .setPositiveButton("QIDIRISH VA TAHLIL") { _, _ ->
                 val query = queryInput.text.toString().trim()
