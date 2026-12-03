@@ -1500,19 +1500,23 @@ class MainActivity : Activity() {
                 val memory = getSharedPreferences("arion_memory", Context.MODE_PRIVATE)
                     .getString("notes", "").orEmpty().take(1000)
                 val sources = arionTrainingCorpus.searchRelevant(question, 3, 1600)
-                val prompt = buildString {
-                    append("O‘zbek tilida yoz. Faqat berilgan dalillardan foydalan. Ma’lumot yetarli bo‘lmasa, bilmasligingni ayt.\n")
-                    if (memory.isNotBlank()) append("Foydalanuvchi xotirasi: ").append(memory).append("\n")
-                    if (sources.isNotBlank()) append("ARIONNING SAQLANGAN MANBALARIDAN MOS PARCHALAR:\n").append(sources).append("\n")
-                    else append("Saqlangan o‘quv matnlaridan mos parcha topilmadi. Umumiy taxminni fakt deb ko‘rsatma.\n")
-                    append("Savol: ").append(question).append("\nARION JAVOBI:")
-                }
-                val generated = arionBpeNeuralCore.generate(prompt, 240)
-                    .ifBlank { "Model hozircha javob yarata olmadi." }
                 if (sources.isNotBlank()) {
-                    "ARION o‘quv xotirasidan topilgan parcha (manba matni):\n$sources\nModelning izohi (tajribaviy):\n$generated"
+                    val extracted = arionTrainingCorpus.extractAnswer(question, 4, 1200)
+                    if (extracted.isNotBlank()) {
+                        "ARIONNING SAQLANGAN MANBALARIDAN TOPILGAN JAVOB:\n$extracted\n\nEslatma: bu asl matndan ajratilgan parchalar; mustaqil tekshirilgan fakt emas."
+                    } else {
+                        "ARIONNING SAQLANGAN MANBALARIDAN MOS PARCHALAR:\n$sources\n\nEslatma: bu manba matni, avtomatik tasdiqlangan javob emas."
+                    }
                 } else {
-                    generated
+                    val prompt = buildString {
+                        append("O‘zbek tilida yoz. Ma’lumot yetarli bo‘lmasa, bilmasligingni ay.\\n")
+                        if (memory.isNotBlank()) append("Foydalanuvchi xotirasi: ").append(memory).append("\\n")
+                        append("Saqlangan o‘quv matnlaridan mos parcha topilmadi. Umumiy taxminni fakt deb ko‘rsatma.\\n")
+                        append("Savol: ").append(question).append("\\nARION JAVOBI:")
+                    }
+                    "Tajriba modelining javobi (ishonchliligi cheklangan):\\n" +
+                        arionBpeNeuralCore.generate(prompt, 240)
+                            .ifBlank { "Model hozircha javob yarata olmadi." }
                 }
             }.getOrElse { "ARION o‘z modeli xabari: ${it.message ?: "noma’lum xato"}" }
             runOnUiThread {
