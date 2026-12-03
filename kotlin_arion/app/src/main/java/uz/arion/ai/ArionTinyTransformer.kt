@@ -516,7 +516,9 @@ class ArionTinyTransformer(
     @Synchronized fun load() {
         require(tokenizerFile.isFile) { "Tokenizer fayli topilmadi." }
         DataInputStream(BufferedInputStream(FileInputStream(modelFile))).use { input ->
-            require(input.readUTF() == MAGIC && input.readInt() == VERSION) { "Transformer checkpoint versiyasi mos emas." }
+            require(input.readUTF() == MAGIC) { "Transformer checkpoint formati mos emas." }
+            val checkpointVersion = input.readInt()
+            require(checkpointVersion in 4..VERSION) { "Transformer checkpoint versiyasi mos emas." }
             require(input.readInt() == vocabularySize && input.readInt() == contextLength &&
                 input.readInt() == D && input.readInt() == HEADS && input.readInt() == BLOCKS &&
                 input.readInt() == FF) { "Transformer konfiguratsiyasi mos emas." }
@@ -540,22 +542,28 @@ class ArionTinyTransformer(
             readArray(adamM.size).copyInto(adamM); readArray(adamV.size).copyInto(adamV)
             trainedTokens = input.readLong()
             optimizerSteps = input.readLong()
-            fullTrainingSteps = input.readLong()
+            fullOptimizers.clear()
+            if (checkpointVersion >= 5) {
+                fullTrainingSteps = input.readLong()
+                val optimizerCount = input.readInt()
+                require(optimizerCount in 0..(BLOCKS * 16 + 8)) { "Optimizer holatlari soni noto‘g‘ri." }
+                repeat(optimizerCount) {
+                    val name = input.readUTF()
+                    val stepCount = input.readLong()
+                    val first = readArrayForOptimizer(input)
+                    val second = readArrayForOptimizer(input)
+                    require(first.size == second.size) { "Adam momentlari hajmi mos emas." }
+                    val optimizer = ArionAdam(first.size)
+                    optimizer.restore(ArionAdam.State(stepCount, first, second))
+                    require(fullOptimizers.put(name, optimizer) == null) { "Checkpointda takroriy optimizer nomi bor." }
+                }
+            } else {
+                // Version 4 stored only the output-head optimizer; preserve its weights
+                // and counters while initializing the new end-to-end Adam states lazily.
+                fullTrainingSteps = 0L
+            }
             require(trainedTokens >= 0 && optimizerSteps >= 0 && fullTrainingSteps >= 0) {
                 "O‘qitish hisoblagichlari noto‘g‘ri."
-            }
-            fullOptimizers.clear()
-            val optimizerCount = input.readInt()
-            require(optimizerCount in 0..(BLOCKS * 16 + 8)) { "Optimizer holatlari soni noto‘g‘ri." }
-            repeat(optimizerCount) {
-                val name = input.readUTF()
-                val stepCount = input.readLong()
-                val first = readArrayForOptimizer(input)
-                val second = readArrayForOptimizer(input)
-                require(first.size == second.size) { "Adam momentlari hajmi mos emas." }
-                val optimizer = ArionAdam(first.size)
-                optimizer.restore(ArionAdam.State(stepCount, first, second))
-                require(fullOptimizers.put(name, optimizer) == null) { "Checkpointda takroriy optimizer nomi bor." }
             }
             require(input.read() == -1) { "Checkpoint oxirida ortiqcha ma’lumot bor." }
             checkpointWarning = null
