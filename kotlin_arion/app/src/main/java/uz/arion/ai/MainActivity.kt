@@ -1487,7 +1487,7 @@ class MainActivity : Activity() {
                         require(tokenIds.size >= 3) { "Transformer uchun tokenlar yetarli emas." }
                         val transformerReport = transformer.trainEmbeddingHead(tokenIds, 80, 0.003f)
                         transformer.save()
-                        "$rnnResult\\nTransformer qisman o‘qitildi: ${transformerReport.steps} qadam, " +
+                        "$rnnResult\nTransformer qisman o‘qitildi: ${transformerReport.steps} qadam, " +
                             "o‘rtacha loss ${"%.4f".format(java.util.Locale.US, transformerReport.averageLoss)}. " +
                             "Attention va FFN qatlamlari hozircha muzlatilgan."
                     }
