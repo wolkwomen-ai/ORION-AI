@@ -15,9 +15,9 @@ import kotlin.math.sqrt
 /**
  * Compact decoder-only Transformer inference engine for ARION.
  *
- * The current phone trainer updates only a separate linear output head with Adam.
- * Token embeddings, attention and feed-forward weights remain frozen. This is a partial-training experiment,
- * not a fully trainable Transformer or a capable general-purpose chat model.
+ * Includes a compact end-to-end teacher-forced trainer for all Transformer parameter groups.
+ * The architecture and dataset are deliberately tiny; successful optimization does not imply
+ * general-purpose conversational ability.
  */
 class ArionTinyTransformer(
     private val modelFile: File,
@@ -378,9 +378,10 @@ class ArionTinyTransformer(
             for (t in 0 until sequenceLength) {
                 val ln = ArionGradientMath.layerNormBackward(hiddenGradient[t], hidden[t].second)
                 for (d in 0 until D) {
-                    stateGradient[t][d] = ln.inputGradient[d] / targetCount
-                    finalGammaGradient[d] += ln.gammaGradient[d] / targetCount
-                    finalBetaGradient[d] += ln.betaGradient[d] / targetCount
+                    // The output-head gradient was already averaged over target positions.
+                    stateGradient[t][d] = ln.inputGradient[d]
+                    finalGammaGradient[d] += ln.gammaGradient[d]
+                    finalBetaGradient[d] += ln.betaGradient[d]
                 }
             }
 
