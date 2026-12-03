@@ -1535,18 +1535,44 @@ class MainActivity : Activity() {
                     } else {
                         "ARIONNING SAQLANGAN MANBALARIDAN MOS PARCHALAR:\n$sources\n\nEslatma: bu manba matni, avtomatik tasdiqlangan javob emas."
                     }
-                } else if (!arionBpeNeuralCore.isReady()) {
-                    "Saqlangan manbalardan mos javob topilmadi. Telefon ichidagi ARION modeli hali o‘qitilmagan. Menyudan «ARION telefon modeli» bo‘limida o‘zingiz foydalanishga haqli bo‘lgan o‘zbekcha matnni qo‘shib, modelni o‘qiting."
                 } else {
-                    val prompt = buildString {
-                        append("O‘zbek tilida yoz. Ma’lumot yetarli bo‘lmasa, bilmasligingni ay.\n")
-                        if (memory.isNotBlank()) append("Foydalanuvchi xotirasi: ").append(memory).append("\n")
-                        append("Saqlangan o‘quv matnlaridan mos parcha topilmadi. Umumiy taxminni fakt deb ko‘rsatma.\n")
-                        append("Savol: ").append(question).append("\nARION JAVOBI:")
+                    // Main chat avval saqlangan manbalarni qidiradi. Manba topilmasa,
+                    // to‘liq o‘qitilgan telefon Transformerini ishlatadi; aks holda eski RNN zaxira bo‘ladi.
+                    val transformerAnswer = runCatching {
+                        val tokenizerPath = File(filesDir, "arion_neural/arion-tokenizer.bpe")
+                        val transformerPath = File(filesDir, "arion_neural/arion-transformer.arn")
+                        if (!tokenizerPath.isFile || !transformerPath.isFile) return@runCatching null
+                        val tokenizer = ArionBpeTokenizer.load(tokenizerPath)
+                        val transformer = ArionTinyTransformer(
+                            transformerPath, tokenizerPath, tokenizer.vocabularySize, 64
+                        )
+                        if (!transformer.isFullyTrained()) return@runCatching null
+                        val prompt = buildString {
+                            append("O‘zbek tilida javob ber. Bilmagan narsangni to‘qima.\n")
+                            if (memory.isNotBlank()) append("Foydalanuvchi xotirasi: ").append(memory).append("\n")
+                            append("Savol: ").append(question).append("\nARION JAVOBI:")
+                        }
+                        val promptIds = tokenizer.encode(prompt).takeLast(64).toIntArray()
+                        if (promptIds.isEmpty()) return@runCatching null
+                        val generated = transformer.generate(promptIds, 48)
+                        val suffix = generated.copyOfRange(promptIds.size, generated.size)
+                        tokenizer.decode(suffix).trim().takeIf { it.isNotBlank() }
+                    }.getOrNull()
+                    if (!transformerAnswer.isNullOrBlank()) {
+                        "ARION TELEFON TRANSFORMER — TAJRIBAVIY JAVOB:\n$transformerAnswer\n\nEslatma: bu kichik lokal model; javobni muhim qarorlar uchun mustaqil tekshiring."
+                    } else if (!arionBpeNeuralCore.isReady()) {
+                        "Saqlangan manbalardan mos javob topilmadi. Telefon ichidagi ARION modeli hali o‘qitilmagan. Menyudan «ARION telefon modeli» bo‘limida o‘zingiz foydalanishga haqli bo‘lgan o‘zbekcha matnni qo‘shib, modelni o‘qiting."
+                    } else {
+                        val prompt = buildString {
+                            append("O‘zbek tilida yoz. Ma’lumot yetarli bo‘lmasa, bilmasligingni ay.\n")
+                            if (memory.isNotBlank()) append("Foydalanuvchi xotirasi: ").append(memory).append("\n")
+                            append("Saqlangan o‘quv matnlaridan mos parcha topilmadi. Umumiy taxminni fakt deb ko‘rsatma.\n")
+                            append("Savol: ").append(question).append("\nARION JAVOBI:")
+                        }
+                        "ARION eski telefon RNN tajriba modeli javobi (ishonchliligi cheklangan):\n" +
+                            arionBpeNeuralCore.generate(prompt, 240)
+                                .ifBlank { "Model hozircha javob yarata olmadi." }
                     }
-                    "Tajriba modelining javobi (ishonchliligi cheklangan):\n" +
-                        arionBpeNeuralCore.generate(prompt, 240)
-                            .ifBlank { "Model hozircha javob yarata olmadi." }
                 }
             }.getOrElse { "ARION o‘z modeli xabari: ${it.message ?: "noma’lum xato"}" }
             runOnUiThread {
