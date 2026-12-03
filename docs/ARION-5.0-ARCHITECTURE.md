@@ -22,6 +22,9 @@ Mavjud ARION 4.0.2 saqlanadi. Ish faqat `arion-independent-5.0` branchida olib b
 - TXT import Android Storage Access Framework orqali bajariladi; fayl matni korpusga qo'shiladi, importning o'zi modelni o'qitmaydi.
 - `searchRelevant()` BM25 lexical ranking ishlatadi: so'z chastotasi, hujjat chastotasi va passage uzunligini hisobga oladi; 850 belgilik bo'laklarni reytinglaydi va eng mos bo'laklarni qaytaradi.
 - BM25 kalit so'zlarga asoslangan qidiruvdir, semantik embedding yoki haqiqiy tushunish emas. Qidiruv topgan manba parchalarini javob bilan birga ko'rsatish foydalanuvchiga javob nimaga tayanganini ko'rishga yordam beradi.
+- `extractAnswer()` topilgan korpus bo'laklaridagi gaplarni ajratadi va savol so'zlari bilan IDF/coverage bo'yicha mosligini baholab, asl manbadagi gaplarni qaytaradi. Bu generativ javob emas: manba matnini tanlab olish va qayta ko'rsatish usuli. Savolga mos gap topilmasa, BM25 parchasi zaxira sifatida ishlatiladi.
+- Chat oqimida manba mavjud bo'lsa, avval `extractAnswer()` natijasi ko'rsatiladi; u bo'sh bo'lsa BM25 parchasi ko'rsatiladi. Tegishli manba topilmasa, RNN generatsiyasi faqat "ishonchliligi cheklangan tajriba javobi" sifatida belgilanadi.
+- Extractive qidiruv ham faqat kalit so'zlar mosligiga tayanadi; u faktlarni mustaqil tekshirmaydi, semantik embedding emas va noto'g'ri moslikni butunlay bartaraf etmaydi.
 - Korpus limiti, bo'laklash va qidiruv hali yirik bilim bazasi uchun mo'ljallanmagan.
 
 ## Lokal server
@@ -56,7 +59,8 @@ Mavjud ARION 4.0.2 saqlanadi. Ish faqat `arion-independent-5.0` branchida olib b
 - [ ] Galaxy A17 fizik qurilmada o'rnatish, crash va ishlash sinovi.
 - [ ] O'qitish tezligi, RAM, qizish, batareya va javob sifati benchmarki.
 - [ ] Kattaroq tokenizer/model arxitekturasi va sifatli, foydalanishga ruxsatli o'zbekcha dataset.
-- [ ] BM25 o'rniga baholangan semantik retrieval yoki aniq manba ko'rsatadigan javob ekstraksiyasi.
+- [x] BM25 natijalaridan asl manba gaplarini tanlaydigan cheklangan extractive javob ekstraksiyasi.
+- [ ] Baholangan semantik retrieval (hozirgi BM25 va extractive usul uning o'rnini bosmaydi).
 - [ ] Mahalliy SQLite/Room yagona xotira ombori va xizmat hayotiyligi yaxshilanishi.
 
 ## Release mezoni
