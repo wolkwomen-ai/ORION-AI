@@ -24,6 +24,7 @@ Mavjud ARION 4.0.2 saqlanadi. Ish faqat `arion-independent-5.0` branchida olib b
 - BM25 kalit so'zlarga asoslangan qidiruvdir, semantik embedding yoki haqiqiy tushunish emas. Qidiruv topgan manba parchalarini javob bilan birga ko'rsatish foydalanuvchiga javob nimaga tayanganini ko'rishga yordam beradi.
 - `extractAnswer()` topilgan korpus bo'laklaridagi gaplarni ajratadi va savol so'zlari bilan IDF/coverage bo'yicha mosligini baholab, asl manbadagi gaplarni qaytaradi. Bu generativ javob emas: manba matnini tanlab olish va qayta ko'rsatish usuli. Savolga mos gap topilmasa, BM25 parchasi zaxira sifatida ishlatiladi.
 - Chat oqimida manba mavjud bo'lsa, avval `extractAnswer()` natijasi ko'rsatiladi; u bo'sh bo'lsa BM25 parchasi ko'rsatiladi. Tegishli manba topilmasa, RNN generatsiyasi faqat "ishonchliligi cheklangan tajriba javobi" sifatida belgilanadi.
+- Korpusdan qidirish va asl gaplarni ajratish RNN modelining tayyorligidan mustaqil; RNN faqat mos saqlangan manba topilmaganda va model o'qitilgan bo'lsa ishga tushadi.
 - Extractive qidiruv ham faqat kalit so'zlar mosligiga tayanadi; u faktlarni mustaqil tekshirmaydi, semantik embedding emas va noto'g'ri moslikni butunlay bartaraf etmaydi.
 - Korpus limiti, bo'laklash va qidiruv hali yirik bilim bazasi uchun mo'ljallanmagan.
 
