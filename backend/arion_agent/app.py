@@ -24,7 +24,7 @@ from typing import Any
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 from product_files import build_product_files
@@ -692,6 +692,43 @@ async def wallet_summary():
         "balances": balances,
         "recent_entries": [dict(x) for x in recent]
     }
+
+@app.get("/v1/report", dependencies=[Depends(require_auth)])
+async def owner_report():
+    """Factual owner report. Drafts and projected values are never counted as income."""
+    with db() as c:
+        state = dict(c.execute("SELECT last_cycle,last_error,cycle_count FROM agent_state WHERE id=1").fetchone())
+        task_rows = c.execute("SELECT id,title,kind,status,created_at,updated_at FROM tasks ORDER BY created_at DESC LIMIT 20").fetchall()
+        product_rows = c.execute("SELECT id,title,audience,format,price_suggestion,status,created_at FROM digital_products ORDER BY created_at DESC LIMIT 20").fetchall()
+        income = c.execute("SELECT currency,COUNT(*) AS entries,COALESCE(SUM(amount_minor),0) AS total_minor FROM ledger WHERE direction='income' GROUP BY currency").fetchall()
+        expenses = c.execute("SELECT currency,COUNT(*) AS entries,COALESCE(SUM(amount_minor),0) AS total_minor FROM ledger WHERE direction='expense' GROUP BY currency").fetchall()
+    return {
+        "generated_at": now(),
+        "agent": {"active": bool(state["last_cycle"]) or cycle_lock.locked(), "cycle_count": int(state["cycle_count"]), "last_cycle": state["last_cycle"], "last_error": state["last_error"], "cycle_running_now": cycle_lock.locked()},
+        "tasks": {"count_returned": len(task_rows), "items": [dict(x) for x in task_rows]},
+        "products": {"count_returned": len(product_rows), "items": [dict(x) for x in product_rows], "note": "Mahsulotlar qoralama; narx taklifi sotuv yoki daromad emas."},
+        "ledger": {"recorded_income": [dict(x) for x in income], "recorded_expenses": [dict(x) for x in expenses], "note": "Faqat egasi kiritgan yozuvlar; bank tushumi mustaqil tekshirilmaydi."}
+    }
+
+@app.get("/v1/storage/status", dependencies=[Depends(require_auth)])
+async def storage_status():
+    path = Path(DB_PATH).expanduser().resolve()
+    mounted_disk = Path("/var/data") == path or Path("/var/data") in path.parents
+    return {"database_engine": "sqlite", "database_path": str(path), "persistent_disk_path": mounted_disk, "warning": None if mounted_disk else "Ma'lumotlar Render doimiy diskiga ulanmagan. Free instance qayta yaratilsa, lokal baza yo'qolishi mumkin.", "backup_available": True, "backup_endpoint": "/v1/backup"}
+
+@app.get("/v1/backup", dependencies=[Depends(require_auth)])
+async def download_database_backup():
+    """Create a consistent SQLite snapshot; endpoint requires bearer authentication."""
+    source = db()
+    snapshot = sqlite3.connect(":memory:")
+    try:
+        source.backup(snapshot)
+        payload = snapshot.serialize()
+    finally:
+        snapshot.close()
+        source.close()
+    filename = "arion-backup-" + datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S") + ".sqlite3"
+    return Response(content=payload, media_type="application/vnd.sqlite3", headers={"Content-Disposition": "attachment; filename=" + filename, "Cache-Control": "no-store"})
 
 @app.get("/v1/audit", dependencies=[Depends(require_auth)])
 async def audit_log():
