@@ -27,7 +27,7 @@ class ArionTinyTransformer(
 ) {
     companion object {
         private const val MAGIC = "ARIONTR1"
-        private const val VERSION = 4
+        private const val VERSION = 5
         private const val D = 32
         private const val HEADS = 2
         private const val HEAD_DIM = D / HEADS
@@ -52,7 +52,9 @@ class ArionTinyTransformer(
     @Volatile private var loaded = false
     @Volatile private var trainedTokens = 0L
     @Volatile private var optimizerSteps = 0L
+    @Volatile private var fullTrainingSteps = 0L
     @Volatile private var checkpointWarning: String? = null
+    private val fullOptimizers = LinkedHashMap<String, ArionAdam>()
     private val adamM = FloatArray(vocabularySize * D)
     private val adamV = FloatArray(vocabularySize * D)
 
@@ -72,10 +74,13 @@ class ArionTinyTransformer(
     @Synchronized fun isReady(): Boolean = loaded
     @Synchronized fun loadWarning(): String? = checkpointWarning
     @Synchronized fun isTrained(): Boolean = trainedTokens > 0
+    @Synchronized fun isFullyTrained(): Boolean = fullTrainingSteps > 0
+    @Synchronized fun fullTrainingStepCount(): Long = fullTrainingSteps
     @Synchronized fun trainedTokenCount(): Long = trainedTokens
     fun modelDescription(): String =
         "Decoder-only Transformer: $BLOCKS blok, $HEADS bosh, d=$D, FFN=$FF, context=$contextLength. " +
-            if (trainedTokens > 0) "Qisman o‘qitilgan: $trainedTokens token; attention/FFN vaznlari muzlatilgan."
+            if (fullTrainingSteps > 0) "To‘liq blok bo‘yicha o‘qitish bajarilgan: $fullTrainingSteps qadam, $trainedTokens token."
+            else if (trainedTokens > 0) "Faqat chiqish qatlami o‘qitilgan: $trainedTokens token; Transformer asosiy vaznlari muzlatilgan."
             else "Hali o‘qitilmagan."
 
     private fun tokenizerHash(): ByteArray =
@@ -103,6 +108,8 @@ class ArionTinyTransformer(
         adamV.fill(0f)
         trainedTokens = 0L
         optimizerSteps = 0L
+        fullTrainingSteps = 0L
+        fullOptimizers.clear()
         loaded = false
     }
 
@@ -285,6 +292,155 @@ class ArionTinyTransformer(
         return TrainingReport(used, trainedTokens, optimizerSteps, (lossTotal / used).toFloat())
     }
 
+
+    private fun updateFullParameter(name: String, parameters: FloatArray, gradients: FloatArray, learningRate: Float) {
+        val optimizer = fullOptimizers.getOrPut(name) { ArionAdam(parameters.size) }
+        optimizer.update(parameters, gradients, learningRate)
+    }
+
+    data class FullTrainingReport(
+        val steps: Int,
+        val totalTrainedTokens: Long,
+        val optimizerSteps: Long,
+        val averageLoss: Float
+    )
+
+    /**
+     * End-to-end teacher-forced training. Gradients pass through output head, final
+     * LayerNorm, every causal-attention/FFN block, token embeddings and positions.
+     * This updates every trainable parameter group with persistent Adam state.
+     */
+    @Synchronized fun trainFullModel(
+        tokenIds: IntArray,
+        steps: Int = 1,
+        learningRate: Float = 0.0003f
+    ): FullTrainingReport {
+        require(tokenIds.size >= 3) { "To‘liq o‘qitish uchun kamida 3 token kerak." }
+        require(tokenIds.all { it in 0 until vocabularySize }) { "Korpusda noma’lum token bor." }
+        val count = steps.coerceIn(1, 100)
+        val lr = learningRate.coerceIn(0.000001f, 0.003f)
+        var totalLoss = 0.0
+        var usedSteps = 0
+
+        repeat(count) { step ->
+            val windowLength = minOf(contextLength + 1, tokenIds.size)
+            val maxStart = maxOf(0, tokenIds.size - windowLength)
+            val start = if (maxStart == 0) 0 else (step % (maxStart + 1))
+            val window = tokenIds.copyOfRange(start, start + windowLength)
+            val inputIds = window.copyOfRange(0, window.lastIndex)
+            val targetIds = window.copyOfRange(1, window.size)
+            val sequenceLength = inputIds.size
+            val targetCount = targetIds.size.toFloat()
+
+            var states = Array(sequenceLength) { t ->
+                FloatArray(D) { d ->
+                    embedding[inputIds[t] * D + d] + position[t * D + d]
+                }
+            }
+            val blockCaches = ArrayList<ArionTransformerBlockMath.Cache>(blocks.size)
+            for ((blockIndex, block) in blocks.withIndex()) {
+                val (output, cache) = ArionTransformerBlockMath.forward(
+                    states,
+                    block.ln1g, block.ln1b,
+                    block.wq, FloatArray(D), block.wk, FloatArray(D),
+                    block.wv, FloatArray(D), block.wo, FloatArray(D),
+                    block.ln2g, block.ln2b,
+                    block.w1, block.b1, block.w2, block.b2, HEADS
+                )
+                blockCaches.add(cache)
+                states = output
+            }
+
+            val hidden = Array(sequenceLength) { t ->
+                ArionGradientMath.layerNormForward(states[t], finalGamma, finalBeta)
+            }
+            val outputHeadGradient = FloatArray(outputHead.size)
+            val hiddenGradient = Array(sequenceLength) { FloatArray(D) }
+            var loss = 0.0
+            for (t in 0 until sequenceLength) {
+                val logits = logitsFromHidden(hidden[t].first)
+                val ce = ArionGradientMath.softmaxCrossEntropy(logits, targetIds[t])
+                loss += ce.loss.toDouble()
+                for (token in 0 until vocabularySize) {
+                    val error = ce.logitsGradient[token] / targetCount
+                    val base = token * D
+                    for (d in 0 until D) {
+                        outputHeadGradient[base + d] += error * hidden[t].first[d]
+                        hiddenGradient[t][d] += outputHead[base + d] * error
+                    }
+                }
+            }
+            totalLoss += loss / targetCount
+
+            val finalGammaGradient = FloatArray(D)
+            val finalBetaGradient = FloatArray(D)
+            val stateGradient = Array(sequenceLength) { FloatArray(D) }
+            for (t in 0 until sequenceLength) {
+                val ln = ArionGradientMath.layerNormBackward(hiddenGradient[t], hidden[t].second)
+                for (d in 0 until D) {
+                    stateGradient[t][d] = ln.inputGradient[d] / targetCount
+                    finalGammaGradient[d] += ln.gammaGradient[d] / targetCount
+                    finalBetaGradient[d] += ln.betaGradient[d] / targetCount
+                }
+            }
+
+            var gradientThroughBlocks = stateGradient
+            val blockGradients = arrayOfNulls<ArionTransformerBlockMath.Backward>(blocks.size)
+            for (blockIndex in blocks.indices.reversed()) {
+                val grad = ArionTransformerBlockMath.backward(
+                    gradientThroughBlocks, blockCaches[blockIndex]
+                )
+                blockGradients[blockIndex] = grad
+                gradientThroughBlocks = grad.inputGradient
+            }
+
+            val embeddingGradient = FloatArray(embedding.size)
+            val positionGradient = FloatArray(position.size)
+            for (t in 0 until sequenceLength) {
+                val tokenBase = inputIds[t] * D
+                val positionBase = t * D
+                for (d in 0 until D) {
+                    embeddingGradient[tokenBase + d] += gradientThroughBlocks[t][d]
+                    positionGradient[positionBase + d] += gradientThroughBlocks[t][d]
+                }
+            }
+
+            updateFullParameter("embedding", embedding, embeddingGradient, lr)
+            updateFullParameter("position", position, positionGradient, lr)
+            updateFullParameter("outputHead", outputHead, outputHeadGradient, lr)
+            updateFullParameter("finalGamma", finalGamma, finalGammaGradient, lr)
+            updateFullParameter("finalBeta", finalBeta, finalBetaGradient, lr)
+
+            for (i in blocks.indices) {
+                val b = blocks[i]
+                val g = blockGradients[i] ?: error("Transformer gradient cache missing.")
+                val prefix = "block.$i."
+                updateFullParameter(prefix + "ln1g", b.ln1g, g.norm1GammaGradient, lr)
+                updateFullParameter(prefix + "ln1b", b.ln1b, g.norm1BetaGradient, lr)
+                updateFullParameter(prefix + "wq", b.wq, g.queryWeightGradient, lr)
+                updateFullParameter(prefix + "bq", FloatArray(D), g.queryBiasGradient, lr)
+                updateFullParameter(prefix + "wk", b.wk, g.keyWeightGradient, lr)
+                updateFullParameter(prefix + "bk", FloatArray(D), g.keyBiasGradient, lr)
+                updateFullParameter(prefix + "wv", b.wv, g.valueWeightGradient, lr)
+                updateFullParameter(prefix + "bv", FloatArray(D), g.valueBiasGradient, lr)
+                updateFullParameter(prefix + "wo", b.wo, g.attentionOutputWeightGradient, lr)
+                updateFullParameter(prefix + "bo", FloatArray(D), g.attentionOutputBiasGradient, lr)
+                updateFullParameter(prefix + "ln2g", b.ln2g, g.norm2GammaGradient, lr)
+                updateFullParameter(prefix + "ln2b", b.ln2b, g.norm2BetaGradient, lr)
+                updateFullParameter(prefix + "w1", b.w1, g.feedForwardFirstWeightGradient, lr)
+                updateFullParameter(prefix + "b1", b.b1, g.feedForwardFirstBiasGradient, lr)
+                updateFullParameter(prefix + "w2", b.w2, g.feedForwardSecondWeightGradient, lr)
+                updateFullParameter(prefix + "b2", b.b2, g.feedForwardSecondBiasGradient, lr)
+            }
+            optimizerSteps++
+            fullTrainingSteps++
+            trainedTokens += targetIds.size
+            usedSteps++
+        }
+        loaded = true
+        return FullTrainingReport(usedSteps, trainedTokens, optimizerSteps, (totalLoss / usedSteps).toFloat())
+    }
+
     data class TrainingReport(
         val steps: Int,
         val totalTrainedTokens: Long,
@@ -323,7 +479,13 @@ class ArionTinyTransformer(
             }
             writeArray(finalGamma); writeArray(finalBeta)
             writeArray(adamM); writeArray(adamV)
-            out.writeLong(trainedTokens); out.writeLong(optimizerSteps)
+            out.writeLong(trainedTokens); out.writeLong(optimizerSteps); out.writeLong(fullTrainingSteps)
+            out.writeInt(fullOptimizers.size)
+            fullOptimizers.toSortedMap().forEach { (name, optimizer) ->
+                val state = optimizer.snapshot()
+                out.writeUTF(name); out.writeLong(state.stepCount)
+                writeArray(state.firstMoment); writeArray(state.secondMoment)
+            }
             out.flush()
         }
         try {
@@ -345,6 +507,14 @@ class ArionTinyTransformer(
         }
         checkpointWarning = null
         loaded = true
+    }
+
+    private fun readArrayForOptimizer(input: DataInputStream): FloatArray {
+        val size = input.readInt()
+        require(size in 1..(vocabularySize * D + contextLength * D + 100_000)) {
+            "Adam momentlari hajmi noto‘g‘ri."
+        }
+        return FloatArray(size) { input.readFloat() }
     }
 
     @Synchronized fun load() {
@@ -374,7 +544,23 @@ class ArionTinyTransformer(
             readArray(adamM.size).copyInto(adamM); readArray(adamV.size).copyInto(adamV)
             trainedTokens = input.readLong()
             optimizerSteps = input.readLong()
-            require(trainedTokens >= 0 && optimizerSteps >= 0) { "O‘qitish hisoblagichlari noto‘g‘ri." }
+            fullTrainingSteps = input.readLong()
+            require(trainedTokens >= 0 && optimizerSteps >= 0 && fullTrainingSteps >= 0) {
+                "O‘qitish hisoblagichlari noto‘g‘ri."
+            }
+            fullOptimizers.clear()
+            val optimizerCount = input.readInt()
+            require(optimizerCount in 0..(BLOCKS * 16 + 8)) { "Optimizer holatlari soni noto‘g‘ri." }
+            repeat(optimizerCount) {
+                val name = input.readUTF()
+                val stepCount = input.readLong()
+                val first = readArrayForOptimizer(input)
+                val second = readArrayForOptimizer(input)
+                require(first.size == second.size) { "Adam momentlari hajmi mos emas." }
+                val optimizer = ArionAdam(first.size)
+                optimizer.restore(ArionAdam.State(stepCount, first, second))
+                require(fullOptimizers.put(name, optimizer) == null) { "Checkpointda takroriy optimizer nomi bor." }
+            }
             require(input.read() == -1) { "Checkpoint oxirida ortiqcha ma’lumot bor." }
             checkpointWarning = null
             loaded = true
