@@ -396,32 +396,41 @@ async def scheduler_loop() -> None:
 
 
 async def marketing_publisher_loop() -> None:
-    """Publish one honest ARION service promotion to the owner's connected channel."""
+    """Publish immediately on startup, then retry at the configured interval."""
     while True:
-        await asyncio.sleep(PUBLISH_INTERVAL_SECONDS)
         try:
             with db() as c:
-                active = bool(c.execute("SELECT active FROM profile WHERE id=1").fetchone()["active"])
-            if not active or not get_channel_id() or not AI_KEY:
-                continue
-            system = """Sen ARION Raqamli Studiyasi uchun o‘zbek tilida reklama matni yozadigan marketing muharririsan.
+                row = c.execute("SELECT active FROM profile WHERE id=1").fetchone()
+                active = bool(row["active"]) if row else False
+            channel_id = get_channel_id()
+            if not active:
+                audit("telegram_channel_post_skipped", {"reason":"agent_paused"})
+            elif not channel_id:
+                audit("telegram_channel_post_skipped", {"reason":"channel_not_connected"})
+            elif not AI_KEY:
+                audit("telegram_channel_post_skipped", {"reason":"ai_key_missing"})
+            else:
+                system = """Sen ARION Raqamli Studiyasi uchun o‘zbek tilida reklama matni yozadigan marketing muharririsan.
 Faqat JSON obyekt qaytar: { "post": "..." }.
 Bitta yangi, tabiiy, qisqa Telegram kanal posti yoz. ARION xizmatlari: reklama dizayni va banner maketlari,
 Telegram/Instagram post matnlari, mahsulot tavsifi, tarjima/tahrir, video ssenariy, biznes uchun AI kontent.
 Har safar boshqa xizmat yoki foydali maslahat burchagini tanla. Aniq va halol bo‘l: mavjud bo‘lmagan mijoz,
 natija, chegirma, narx, aksiya yoki kafolatni to‘qima. Bosim qilma, yolg‘on va'da berma.
 Oxirida buyurtma uchun @ArionStudio2026Bot ga yozishni ayt. 500 belgidan oshirma. Matnni o‘zbek lotinida yoz."""
-            ad = await ai_json(system, json.dumps({"brand":"ARION Raqamli Studiyasi","time":now()}, ensure_ascii=False), max_tokens=450)
-            post = str(ad.get("post") or "").strip()
-            if len(post) < 40:
-                raise RuntimeError("AI reklama matni yetarli emas")
-            published = await publish_channel_post(post)
-            if published:
-                audit("telegram_channel_post_published", {"characters":len(post),"interval_seconds":PUBLISH_INTERVAL_SECONDS})
+                ad = await ai_json(system, json.dumps({"brand":"ARION Raqamli Studiyasi","time":now()}, ensure_ascii=False), max_tokens=450)
+                post = str(ad.get("post") or "").strip()
+                if len(post) < 40:
+                    raise RuntimeError("AI reklama matni yetarli emas")
+                published = await publish_channel_post(post)
+                if published:
+                    audit("telegram_channel_post_published", {"characters":len(post),"interval_seconds":PUBLISH_INTERVAL_SECONDS})
+                    print("ARION_MARKETING: Telegram kanaliga reklama muvaffaqiyatli joylandi", flush=True)
+                else:
+                    audit("telegram_channel_post_skipped", {"reason":"telegram_publish_returned_false"})
         except Exception as exc:
-            audit("telegram_channel_post_failed", {"error":str(exc)[:300]})
-            # Keep the service alive; next scheduled attempt can retry.
-            continue
+            audit("telegram_channel_post_failed", {"error_type":type(exc).__name__,"error":str(exc)[:300]})
+            print(f"ARION_MARKETING: reklama yuborilmadi ({type(exc).__name__}): {str(exc)[:200]}", flush=True)
+        await asyncio.sleep(PUBLISH_INTERVAL_SECONDS)
 
 
 @asynccontextmanager
