@@ -28,7 +28,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 from product_files import build_product_files
-from telegram_integration import (register_webhook_on_startup, get_channel_id, publish_channel_post,
+from telegram_integration import (register_webhook_on_startup, get_primary_channel_id, publish_channel_post,
                                   due_partner_channels, mark_partner_channel_published,
                                   mark_partner_channel_error)
 
@@ -407,7 +407,7 @@ async def marketing_publisher_loop() -> None:
     )
     while True:
         try:
-            primary_channel_id = get_channel_id()
+            primary_channel_id = await get_primary_channel_id()
             partners = await due_partner_channels(primary_channel_id)
             if not primary_channel_id and not partners:
                 audit("telegram_channel_post_skipped", {"reason":"no_primary_or_partner_channels"})
