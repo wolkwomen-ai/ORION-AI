@@ -17,6 +17,7 @@ from typing import Any
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
+from promo_image import build_arion_promo_png
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -271,16 +272,35 @@ def get_channel_id() -> str:
 
 
 async def publish_channel_post(text: str) -> bool:
+    """Publish a branded service poster with the generated caption."""
     channel_id = get_channel_id()
     if not channel_id:
         logger.warning("ARION channel publishing skipped: channel is not connected")
         return False
-    await _telegram("sendMessage", {
-        "chat_id": channel_id,
-        "text": text[:3900],
-        "disable_web_page_preview": True,
-    })
-    logger.info("ARION channel post published")
+    if not BOT_TOKEN:
+        raise HTTPException(503, "Telegram bot tokeni Render’da sozlanmagan")
+    poster = build_arion_promo_png()
+    url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendPhoto"
+    try:
+        async with httpx.AsyncClient(timeout=30) as client:
+            response = await client.post(
+                url,
+                data={
+                    "chat_id": channel_id,
+                    "caption": text[:1000],
+                },
+                files={"photo": ("arion-studio.png", poster, "image/png")},
+            )
+            response.raise_for_status()
+            data = response.json()
+        if not data.get("ok"):
+            description = str(data.get("description", "Telegram sendPhoto rad etdi"))[:300]
+            raise HTTPException(502, "Telegram API: " + description)
+    except httpx.HTTPError as exc:
+        status = exc.response.status_code if getattr(exc, "response", None) is not None else "unknown"
+        logger.error("Telegram photo publish failed; status=%s type=%s", status, type(exc).__name__)
+        raise HTTPException(502, "Telegram kanaliga reklama rasmi yuborilmadi") from None
+    logger.info("ARION branded channel poster published")
     return True
 
 
