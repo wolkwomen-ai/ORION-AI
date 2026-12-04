@@ -28,7 +28,9 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 from product_files import build_product_files
-from telegram_integration import register_webhook_on_startup, get_channel_id, publish_channel_post
+from telegram_integration import (register_webhook_on_startup, get_channel_id, publish_channel_post,
+                                  due_partner_channels, mark_partner_channel_published,
+                                  mark_partner_channel_error)
 
 DB_PATH = os.getenv("ARION_DB_PATH", "./arion.sqlite3")
 API_TOKEN = os.getenv("ARION_API_TOKEN", "")
@@ -396,9 +398,7 @@ async def scheduler_loop() -> None:
 
 
 async def marketing_publisher_loop() -> None:
-    """Publish a channel ad on startup and every configured 15-minute interval.
-    Marketing must not depend on the separate research agent's active flag or AI key.
-    """
+    """Post every 15 minutes to the owner's channel and at most daily to opted-in partner channels."""
     fallback_posts = (
         "Mahsulotingizni internetda tushunarli tanitmoqchimisiz? ARION reklama dizayni, banner va ijtimoiy tarmoq postlari uchun maket tayyorlaydi. Buyurtma uchun botga yozing.",
         "Sotuv posti uchun qisqa va aniq matn kerakmi? ARION mahsulot tavsifi, reklama matni va tarjima-tahrir xizmatlarini taklif qiladi. Buyurtma: @ArionStudio2026Bot",
@@ -407,10 +407,11 @@ async def marketing_publisher_loop() -> None:
     )
     while True:
         try:
-            channel_id = get_channel_id()
-            if not channel_id:
-                audit("telegram_channel_post_skipped", {"reason":"channel_not_connected"})
-                print("ARION_MARKETING: kanal ID topilmadi; /arion_connect kerak", flush=True)
+            primary_channel_id = get_channel_id()
+            partners = await due_partner_channels(primary_channel_id)
+            if not primary_channel_id and not partners:
+                audit("telegram_channel_post_skipped", {"reason":"no_primary_or_partner_channels"})
+                print("ARION_MARKETING: asosiy yoki ruxsatli hamkor kanal ulanmagan", flush=True)
             else:
                 post = ""
                 if AI_KEY:
@@ -432,17 +433,27 @@ Mavjud bo‘lmagan mijoz, natija, chegirma, narx yoki kafolatni to‘qima. O‘z
                     " • 🌐 Tarjima/tahrir • 🎬 Video ssenariy • 🤖 AI kontent • 📦 Raqamli shablonlar"
                     "\\n📩 Buyurtma: @ArionStudio2026Bot"
                 )
-                post = post[:650] + service_line
-                published = await publish_channel_post(post)
-                if published:
-                    audit("telegram_channel_post_published", {"characters":len(post),"interval_seconds":PUBLISH_INTERVAL_SECONDS})
-                    print("ARION_MARKETING: kanalga rasmli reklama joylandi", flush=True)
-                else:
-                    audit("telegram_channel_post_skipped", {"reason":"telegram_publish_returned_false"})
-                    print("ARION_MARKETING: Telegram publish false qaytardi", flush=True)
+                post = (post[:650] + service_line)
+                if primary_channel_id:
+                    published = await publish_channel_post(post, target_channel_id=primary_channel_id)
+                    if published:
+                        audit("telegram_channel_post_published", {"channel_type":"primary","characters":len(post),"interval_seconds":PUBLISH_INTERVAL_SECONDS})
+                        print("ARION_MARKETING: asosiy kanalga rasmli reklama joylandi", flush=True)
+                for partner in partners:
+                    partner_id = int(partner["channel_id"])
+                    try:
+                        ok = await publish_channel_post(post, target_channel_id=partner_id)
+                        if ok:
+                            await mark_partner_channel_published(partner_id)
+                            audit("telegram_partner_post_published", {"channel_id":partner_id,"characters":len(post)})
+                            print(f"ARION_MARKETING: ruxsatli hamkor kanalga reklama joylandi ({partner_id})", flush=True)
+                    except Exception as partner_exc:
+                        await mark_partner_channel_error(partner_id, str(partner_exc))
+                        audit("telegram_partner_post_failed", {"channel_id":partner_id,"error_type":type(partner_exc).__name__})
+                        print(f"ARION_MARKETING: hamkor kanalga yuborilmadi ({partner_id}): {type(partner_exc).__name__}", flush=True)
         except Exception as exc:
             audit("telegram_channel_post_failed", {"error_type":type(exc).__name__,"error":str(exc)[:300]})
-            print(f"ARION_MARKETING: reklama yuborilmadi ({type(exc).__name__}): {str(exc)[:200]}", flush=True)
+            print(f"ARION_MARKETING: reklama siklida xato ({type(exc).__name__}): {str(exc)[:200]}", flush=True)
         await asyncio.sleep(PUBLISH_INTERVAL_SECONDS)
 
 
