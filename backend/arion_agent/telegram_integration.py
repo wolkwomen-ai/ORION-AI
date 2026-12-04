@@ -166,6 +166,33 @@ async def _partner_request(method: str, params: dict[str, str] | None = None,
         raise HTTPException(503, "Hamkor kanallar bazasiga ulanishda xatolik") from None
 
 
+async def register_primary_channel(channel: dict[str, Any]) -> None:
+    channel_id = int(channel.get("id") or 0)
+    if not channel_id or channel.get("type") != "channel":
+        raise HTTPException(400, "Faqat Telegram kanalini asosiy kanal sifatida ulash mumkin")
+    await _partner_request("PATCH", {"is_primary": "eq.true"}, {"is_primary": False})
+    await _partner_request("POST", {"on_conflict": "channel_id"}, {
+        "channel_id": channel_id,
+        "channel_title": str(channel.get("title") or "")[:200],
+        "channel_username": str(channel.get("username") or "")[:100],
+        "status": "approved",
+        "is_primary": True,
+        "connected_at": datetime.now(timezone.utc).isoformat(),
+        "last_error": "",
+    })
+
+
+async def get_primary_channel_id() -> str:
+    if _use_supabase():
+        rows = await _partner_request("GET", {
+            "select": "channel_id", "is_primary": "eq.true",
+            "status": "eq.approved", "limit": "1",
+        })
+        if rows:
+            return str(rows[0]["channel_id"])
+    return get_channel_id()
+
+
 async def register_partner_channel(channel: dict[str, Any]) -> None:
     channel_id = int(channel.get("id") or 0)
     if not channel_id or channel.get("type") != "channel":
@@ -175,13 +202,14 @@ async def register_partner_channel(channel: dict[str, Any]) -> None:
         "channel_title": str(channel.get("title") or "")[:200],
         "channel_username": str(channel.get("username") or "")[:100],
         "status": "approved",
+        "is_primary": False,
         "connected_at": datetime.now(timezone.utc).isoformat(),
         "last_error": "",
     })
 
 
 async def disable_partner_channel(channel_id: int) -> None:
-    await _partner_request("PATCH", {"channel_id": f"eq.{channel_id}"}, {"status": "paused"})
+    await _partner_request("PATCH", {"channel_id": f"eq.{channel_id}", "is_primary": "eq.false"}, {"status": "paused"})
 
 
 async def due_partner_channels(exclude_channel_id: str = "") -> list[dict[str, Any]]:
@@ -343,7 +371,7 @@ def get_channel_id() -> str:
 
 async def publish_channel_post(text: str, target_channel_id: str | int | None = None) -> bool:
     """Publish a branded poster to the primary or an explicitly approved channel."""
-    channel_id = str(target_channel_id or get_channel_id())
+    channel_id = str(target_channel_id or await get_primary_channel_id())
     if not channel_id:
         logger.warning("ARION channel publishing skipped: channel is not connected")
         return False
@@ -413,8 +441,8 @@ async def telegram_status():
         "webhook_path": "/v1/integrations/telegram/webhook",
         "customer_replies": bool(BOT_TOKEN and WEBHOOK_SECRET),
         "inline_mode_handler": bool(BOT_TOKEN),
-        "channel_publishing": bool(get_channel_id()),
-        "channel_connected": bool(get_channel_id()),
+        "channel_publishing": bool(await get_primary_channel_id()),
+        "channel_connected": bool(await get_primary_channel_id()),
         "note": "Bot foydalanuvchi yozgandan keyin javob beradi. Ommaviy kanalga avtomatik post yuborish alohida ruxsat va kanal identifikatorini talab qiladi."
     }
 
@@ -465,9 +493,16 @@ async def telegram_webhook(request: Request):
             if channel_text in ("/arion_connect", "/arion_connect@arionstudio2026bot"):
                 _channel_setting("channel_id", channel_id)
                 _channel_setting("channel_title", str(channel.get("title") or ""))
+                persistent = True
+                try:
+                    await register_primary_channel(channel)
+                except HTTPException as exc:
+                    persistent = False
+                    logger.error("ARION primary channel persistence failed: %s", exc.detail)
                 await _telegram("sendMessage", {
                     "chat_id": channel_id,
-                    "text": "✅ ARION asosiy kanali ulandi. Birinchi rasmli reklama joylanadi; keyingilari har 15 daqiqada chiqadi."
+                    "text": ("✅ ARION asosiy kanali ulandi va doimiy bazaga saqlandi. Birinchi rasmli reklama joylanadi; keyingilari har 15 daqiqada chiqadi."
+                             if persistent else "⚠️ Kanal vaqtincha ulandi, lekin doimiy saqlashda xatolik bor. Server logini tekshirish kerak.")
                 })
                 logger.info("ARION Telegram primary channel connected: %s", channel_id)
                 await publish_channel_post(
