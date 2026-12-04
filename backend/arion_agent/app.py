@@ -28,7 +28,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 from product_files import build_product_files
-from telegram_integration import register_webhook_on_startup
+from telegram_integration import register_webhook_on_startup, get_channel_id, publish_channel_post
 
 DB_PATH = os.getenv("ARION_DB_PATH", "./arion.sqlite3")
 API_TOKEN = os.getenv("ARION_API_TOKEN", "")
@@ -42,6 +42,7 @@ LEMONSQUEEZY_API_KEY = os.getenv("LEMONSQUEEZY_API_KEY", "")
 LEMONSQUEEZY_STORE_ID = os.getenv("LEMONSQUEEZY_STORE_ID", "")
 LEMONSQUEEZY_WEBHOOK_SECRET = os.getenv("LEMONSQUEEZY_WEBHOOK_SECRET", "")
 CYCLE_SECONDS = max(900, int(os.getenv("ARION_CYCLE_SECONDS", "3600")))
+PUBLISH_INTERVAL_SECONDS = max(900, int(os.getenv("ARION_PUBLISH_INTERVAL_SECONDS", "900")))
 MAX_RESEARCH_RESULTS = 4
 MAX_TOTAL_RESEARCH_RESULTS = 24
 
@@ -380,7 +381,7 @@ async def run_agent_cycle() -> dict[str, Any]:
 
 
 async def scheduler_loop() -> None:
-    # Run promptly after startup when the agent is enabled.
+    # Existing research/product workflow remains on its own configured cadence.
     while True:
         try:
             with db() as c:
@@ -394,6 +395,35 @@ async def scheduler_loop() -> None:
         await asyncio.sleep(CYCLE_SECONDS)
 
 
+async def marketing_publisher_loop() -> None:
+    """Publish one honest ARION service promotion to the owner's connected channel."""
+    while True:
+        await asyncio.sleep(PUBLISH_INTERVAL_SECONDS)
+        try:
+            with db() as c:
+                active = bool(c.execute("SELECT active FROM profile WHERE id=1").fetchone()["active"])
+            if not active or not get_channel_id() or not AI_KEY:
+                continue
+            system = """Sen ARION Raqamli Studiyasi uchun o‘zbek tilida reklama matni yozadigan marketing muharririsan.
+Faqat JSON obyekt qaytar: { "post": "..." }.
+Bitta yangi, tabiiy, qisqa Telegram kanal posti yoz. ARION xizmatlari: reklama dizayni va banner maketlari,
+Telegram/Instagram post matnlari, mahsulot tavsifi, tarjima/tahrir, video ssenariy, biznes uchun AI kontent.
+Har safar boshqa xizmat yoki foydali maslahat burchagini tanla. Aniq va halol bo‘l: mavjud bo‘lmagan mijoz,
+natija, chegirma, narx, aksiya yoki kafolatni to‘qima. Bosim qilma, yolg‘on va'da berma.
+Oxirida buyurtma uchun @ArionStudio2026Bot ga yozishni ayt. 500 belgidan oshirma. Matnni o‘zbek lotinida yoz."""
+            ad = await ai_json(system, json.dumps({"brand":"ARION Raqamli Studiyasi","time":now()}, ensure_ascii=False), max_tokens=450)
+            post = str(ad.get("post") or "").strip()
+            if len(post) < 40:
+                raise RuntimeError("AI reklama matni yetarli emas")
+            published = await publish_channel_post(post)
+            if published:
+                audit("telegram_channel_post_published", {"characters":len(post),"interval_seconds":PUBLISH_INTERVAL_SECONDS})
+        except Exception as exc:
+            audit("telegram_channel_post_failed", {"error":str(exc)[:300]})
+            # Keep the service alive; next scheduled attempt can retry.
+            continue
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
@@ -401,12 +431,15 @@ async def lifespan(_: FastAPI):
     # This avoids requiring the owner to expose or manually enter ARION_API_TOKEN.
     await register_webhook_on_startup()
     task = asyncio.create_task(scheduler_loop())
+    publisher_task = asyncio.create_task(marketing_publisher_loop())
     yield
     task.cancel()
-    try:
-        await task
-    except asyncio.CancelledError:
-        pass
+    publisher_task.cancel()
+    for background_task in (task, publisher_task):
+        try:
+            await background_task
+        except asyncio.CancelledError:
+            pass
 
 
 app = FastAPI(title="ARION 4.0 Agent API", version="4.0.0", lifespan=lifespan)
