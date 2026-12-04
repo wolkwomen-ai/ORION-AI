@@ -599,6 +599,104 @@ async def telegram_webhook(request: Request):
             except HTTPException:
                 await _send(chat_id, "❌ Sinov bajarilmadi. Server logida sababini tekshirish kerak.")
             return {"ok": True}
+        elif command == "/lead":
+            # Manually record a publicly identified, relevant channel prospect.
+            parts = text.partition(" ")[2].split("|")
+            if len(parts) != 4 or not all(x.strip() for x in parts):
+                await _send(chat_id, "Foydalanish: <code>/lead @username | kanal nomi | mavzu | havola</code>\\nFaqat ochiq kanal ma’lumotlarini kiriting.")
+                return {"ok": True}
+            username, title, niche, url = [x.strip() for x in parts]
+            username = username.lstrip("@")[:100]
+            if not username.replace("_", "").isalnum():
+                await _send(chat_id, "Kanal username noto‘g‘ri. Masalan: @namuna")
+                return {"ok": True}
+            conn = _db()
+            try:
+                conn.execute("""CREATE TABLE IF NOT EXISTS partner_leads (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    username TEXT NOT NULL UNIQUE,
+                    title TEXT NOT NULL,
+                    niche TEXT NOT NULL,
+                    url TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'new',
+                    created_at TEXT NOT NULL
+                )""")
+                conn.execute(
+                    "INSERT INTO partner_leads(username,title,niche,url,created_at) VALUES(?,?,?,?,?) "
+                    "ON CONFLICT(username) DO UPDATE SET title=excluded.title,niche=excluded.niche,url=excluded.url",
+                    (username, title[:160], niche[:120], url[:300], datetime.now(timezone.utc).isoformat())
+                )
+                conn.commit()
+                row = conn.execute("SELECT id FROM partner_leads WHERE username=?", (username,)).fetchone()
+                lead_id = int(row["id"])
+            finally:
+                conn.close()
+            await _send(chat_id, f"✅ Hamkorlik nomzodi #{lead_id} saqlandi: @{html.escape(username)}")
+            return {"ok": True}
+        elif command == "/leads":
+            conn = _db()
+            try:
+                conn.execute("""CREATE TABLE IF NOT EXISTS partner_leads (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    username TEXT NOT NULL UNIQUE,
+                    title TEXT NOT NULL,
+                    niche TEXT NOT NULL,
+                    url TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'new',
+                    created_at TEXT NOT NULL
+                )""")
+                rows = conn.execute("SELECT id,username,title,niche,url,status FROM partner_leads ORDER BY id DESC LIMIT 30").fetchall()
+            finally:
+                conn.close()
+            if not rows:
+                await _send(chat_id, "📭 Hozircha nomzod kanallar yo‘q. Qo‘shish: <code>/lead @username | kanal nomi | mavzu | havola</code>")
+            else:
+                lines = ["🔎 <b>Hamkorlik nomzodlari</b>"]
+                for row in rows:
+                    lines.append(f"\\n#{row['id']} @{html.escape(row['username'])} — {html.escape(row['title'])} ({html.escape(row['niche'])}) — {html.escape(row['status'])}")
+                await _send(chat_id, "".join(lines))
+            return {"ok": True}
+        elif command == "/invite":
+            target = text.partition(" ")[2].strip().lstrip("@")
+            if not target or not target.replace("_", "").isalnum():
+                await _send(chat_id, "Foydalanish: <code>/invite kanal_username</code>")
+                return {"ok": True}
+            invitation = (
+                f"Assalomu alaykum! @{target} kanali administratsiyasiga ARION Raqamli Studiyasidan hamkorlik taklifi.\\n\\n"
+                "Biz reklama dizayni, sotuv matnlari, mahsulot tavsifi, tarjima, video ssenariy va AI biznes kontent tayyorlaymiz. "
+                "Kanalingizda reklama joylashtirish bo‘yicha o‘zaro manfaatli hamkorlikni taklif qilamiz. "
+                "Faqat sizning roziligingiz va ruxsatingiz bilan ishlaymiz.\\n\\n"
+                "Qiziqsangiz, @ArionStudio2026Bot ga yozing. Hamkor kanalni ulash: botni kanalga administrator qilib, "
+                "Post Messages huquqini bering va kanalga /arion_partner_on yuboring. "
+                "Reklama ko‘pi bilan 24 soatda bir marta chiqadi; istalgan payt /arion_partner_off bilan to‘xtatish mumkin."
+            )
+            await _send(chat_id, "<b>Yuborish uchun tayyor taklif:</b>\\n\\n" + html.escape(invitation))
+            return {"ok": True}
+        elif command == "/partner_text":
+            invitation = (
+                "🤝 <b>ARION bilan hamkorlik!</b>\\n"
+                "Telegram kanal egalari va adminlariga taklif: reklama dizayni, sotuv matnlari, mahsulot tavsifi, "
+                "tarjima, video ssenariy va AI biznes kontent xizmatlari.\\n"
+                "Hamkor kanalga reklama faqat admin roziligi bilan, ko‘pi bilan 24 soatda bir marta joylanadi. "
+                "To‘xtatish istalgan payt mumkin.\\n"
+                "Ulanish: @ArionStudio2026Bot — botni kanalga admin qiling (Post Messages) va kanalda /arion_partner_on yuboring."
+            )
+            await _send(chat_id, invitation)
+            return {"ok": True}
+        elif command == "/lead_done":
+            lead_id = text.partition(" ")[2].strip()
+            if not lead_id.isdigit():
+                await _send(chat_id, "Foydalanish: <code>/lead_done ID</code>")
+                return {"ok": True}
+            conn = _db()
+            try:
+                conn.execute("CREATE TABLE IF NOT EXISTS partner_leads (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL UNIQUE, title TEXT NOT NULL, niche TEXT NOT NULL, url TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'new', created_at TEXT NOT NULL)")
+                cur = conn.execute("UPDATE partner_leads SET status='contacted' WHERE id=?", (int(lead_id),))
+                conn.commit()
+            finally:
+                conn.close()
+            await _send(chat_id, "✅ Nomzod bilan aloqa holati yangilandi." if cur.rowcount else "Bunday nomzod ID topilmadi.")
+            return {"ok": True}
         elif command == "/partners":
             try:
                 rows = await _partner_request("GET", {
@@ -672,7 +770,12 @@ async def telegram_webhook(request: Request):
                 "/orders — oxirgi 10 ta buyurtma\\n"
                 "/reply ID matn — mijozga javob yuborish\\n"
                 "/done ID — buyurtmani yakunlash\\n"
-                "/partners — ruxsat bergan hamkor kanallar"
+                "/partners — ulangan hamkor kanallar\\n"
+                "/lead @username | nom | mavzu | havola — nomzod saqlash\\n"
+                "/leads — nomzodlar ro‘yxati\\n"
+                "/invite username — kanal egasiga taklif matni\\n"
+                "/partner_text — ommaviy hamkorlik e’loni\\n"
+                "/lead_done ID — aloqa holatini belgilash"
             )
             return {"ok": True}
         else:
