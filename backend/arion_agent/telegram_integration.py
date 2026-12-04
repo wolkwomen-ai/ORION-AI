@@ -138,7 +138,7 @@ async def _orders_list() -> list[dict[str, Any]]:
     if _use_supabase():
         rows = await _supabase_request("GET", {
             "select": "id,customer_name,order_text,status,created_at",
-            "order": "id.desc", "limit": "10",
+            "order": "id.desc", "limit": "10", "status": "neq.test",
         })
         return [{
             "id": row["id"], "full_name": row.get("customer_name") or "",
@@ -362,7 +362,24 @@ async def telegram_webhook(request: Request):
     # Private operator console. Only the configured owner chat can inspect,
     # answer, or close customer orders.
     if OPERATOR_CHAT_ID and str(chat_id) == OPERATOR_CHAT_ID:
-        if command == "/orders":
+        if command == "/test-order":
+            try:
+                if not _use_supabase():
+                    raise HTTPException(503, "Supabase sozlanmagan")
+                rows = await _supabase_request("POST", {"select": "id"}, {
+                    "telegram_user_id": int(user.get("id") or chat_id),
+                    "telegram_username": str(user.get("username") or "")[:100] or None,
+                    "customer_name": "ARION ichki sinov",
+                    "order_text": "SINOV: Telegram operator buyrug‘i orqali Supabase yozuvi tekshirildi.",
+                    "status": "test",
+                })
+                if not rows:
+                    raise HTTPException(503, "Sinov yozuvi tasdiqlanmadi")
+                await _send(chat_id, f"✅ ARION sinovi muvaffaqiyatli. Supabase’ga test yozuvi #{rows[0]['id']} saqlandi. Haqiqiy mijoz buyurtmasi emas.")
+            except HTTPException:
+                await _send(chat_id, "❌ Sinov bajarilmadi. Server logida sababini tekshirish kerak.")
+            return {"ok": True}
+        elif command == "/orders":
             rows = await _orders_list()
             if not rows:
                 await _send(chat_id, "📭 Hozircha buyurtmalar yo‘q.")
