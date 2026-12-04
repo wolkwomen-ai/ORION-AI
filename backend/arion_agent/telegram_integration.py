@@ -42,14 +42,17 @@ WELCOME = (
 )
 
 SERVICES = (
-    "🎨 <b>ARION xizmatlari</b>\n\n"
-    "1. Logo, banner va reklama dizayni uchun maketlar\n"
-    "2. Telegram/Instagram post matnlari\n"
-    "3. Mahsulot va xizmat tavsiflari\n"
-    "4. Video ssenariy va qisqa rolik g‘oyalari\n"
-    "5. Tarjima va matnni tahrirlash\n"
-    "6. Biznes uchun AI kontent to‘plamlari\n\n"
-    "Buyurtma: /order"
+    "🛍 <b>ARION Raqamli Studiyasi — xizmatlar katalogi</b>\\n\\n"
+    "🎨 <b>Reklama dizayni — 30 000 so‘mdan</b>\\n"
+    "Banner, aksiya rasmi va ijtimoiy tarmoq postlari uchun maket.\\n\\n"
+    "✍️ <b>Reklama matni — 20 000 so‘mdan</b>\\n"
+    "Telegram/Instagram posti, mahsulot tavsifi va sotuv matni.\\n\\n"
+    "📦 <b>Raqamli shablonlar — 60 000 so‘mdan</b>\\n"
+    "Tayyor checklist, biznes hujjatlari va kontent to‘plamlari.\\n\\n"
+    "🎬 Video ssenariy, tarjima va AI kontent — kelishilgan narxda.\\n\\n"
+    "💬 Narxlar boshlang‘ich. Yakuniy narx ish hajmi kelishilgach tasdiqlanadi. "
+    "To‘lovdan oldin operator buyurtma va summani tasdiqlaydi.\\n\\n"
+    "📝 Buyurtma berish: /order"
 )
 
 HELP = (
@@ -511,13 +514,14 @@ async def telegram_webhook(request: Request):
     elif command == "/order":
         await _send(
             chat_id,
-            "📝 <b>Buyurtma qoldirish</b>\n\n"
-            "Keyingi xabarda quyidagilarni yozing:\n"
-            "1. Qaysi xizmat kerak?\n"
-            "2. Ish tafsilotlari\n"
-            "3. Ismingiz va bog‘lanish uchun Telegram/telefon\n\n"
-            "Xabar yuborilgach, buyurtma ARION ro‘yxatiga saqlanadi."
-        )
+            "📝 <b>ARION’da buyurtma berish</b>\\n\\n"
+            "Keyingi xabarda shu shaklda yozing:\\n"
+            "1. Xizmat nomi (dizayn / reklama matni / shablon / boshqa)\\n"
+            "2. Nima tayyorlash kerakligi va tafsilotlar\\n"
+            "3. Ismingiz va bog‘lanish uchun Telegram yoki telefon\\n\\n"
+            "Operator ish hajmi, muddat va yakuniy narxni tasdiqlaydi. "
+            "To‘lov usuli operator tasdig‘idan keyin yuboriladi. "
+            "Buyurtma bazaga saqlangach, sizga raqami ko‘rsatiladi."        )
     elif text.startswith("/"):
         await _send(chat_id, "Bu buyruq topilmadi. /help ni bosing.")
     else:
