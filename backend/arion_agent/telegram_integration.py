@@ -397,9 +397,16 @@ async def telegram_webhook(request: Request):
                 _channel_setting("channel_title", str(channel.get("title") or ""))
                 await _telegram("sendMessage", {
                     "chat_id": channel_id,
-                    "text": "✅ ARION kanali ulandi. Avtomatik reklama postlari shu kanalga joylanadi."
+                    "text": "✅ ARION kanali ulandi. Hozir birinchi rasmli reklama posti joylanadi; keyingilari har 15 daqiqada chiqadi."
                 })
                 logger.info("ARION Telegram channel connected: %s", channel_id)
+                # Publish once immediately so the owner can verify the channel connection.
+                await publish_channel_post(
+                    "🎨 ARION Raqamli Studiyasi\n"
+                    "Reklama dizayni • Sotuv matni • Mahsulot tavsifi • Tarjima va tahrir\n"
+                    "Video ssenariy • AI biznes kontent • Raqamli shablonlar\n\n"
+                    "Xizmatga buyurtma berish: @ArionStudio2026Bot"
+                )
         return {"ok": True}
 
     # Inline mode: offer a compact service card that users can insert into chats.
