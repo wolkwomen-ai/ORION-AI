@@ -1,7 +1,7 @@
-"""Telegram customer-facing integration for ARION.
+"""Telegram customer and permission-based partner-channel integration for ARION.
 
-Only replies to users who contact the bot. It never broadcasts or contacts
-prospects. Configure TELEGRAM_BOT_TOKEN and TELEGRAM_WEBHOOK_SECRET in Render.
+Only publishes to channels whose administrators explicitly opt in with
+/arion_partner_on after adding the bot as an administrator.
 """
 from __future__ import annotations
 
@@ -138,6 +138,76 @@ async def _supabase_request(method: str, params: dict[str, str] | None = None,
         raise HTTPException(503, "ARION buyurtmalar bazasiga ulana olmadi") from None
 
 
+async def _partner_request(method: str, params: dict[str, str] | None = None,
+                           payload: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    if not _use_supabase():
+        raise HTTPException(503, "Hamkor kanallar uchun Supabase sozlanmagan")
+    headers = {
+        "apikey": SUPABASE_API_KEY,
+        "Authorization": f"Bearer {SUPABASE_AUTH_TOKEN}",
+        "x-arion-key": SUPABASE_APP_KEY,
+        "Accept": "application/json",
+    }
+    if method in ("POST", "PATCH"):
+        headers["Prefer"] = "return=representation,resolution=merge-duplicates"
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            response = await client.request(
+                method, f"{SUPABASE_URL}/rest/v1/arion_partner_channels",
+                params=params, json=payload, headers=headers,
+            )
+            response.raise_for_status()
+            return response.json() if response.content else []
+    except httpx.HTTPError as exc:
+        status = exc.response.status_code if getattr(exc, "response", None) is not None else "unknown"
+        detail = exc.response.text[:250] if getattr(exc, "response", None) is not None else ""
+        logger.error("ARION partner-channel database error status=%s type=%s detail=%s",
+                     status, type(exc).__name__, detail)
+        raise HTTPException(503, "Hamkor kanallar bazasiga ulanishda xatolik") from None
+
+
+async def register_partner_channel(channel: dict[str, Any]) -> None:
+    channel_id = int(channel.get("id") or 0)
+    if not channel_id or channel.get("type") != "channel":
+        raise HTTPException(400, "Faqat Telegram kanalini ulash mumkin")
+    await _partner_request("POST", {"on_conflict": "channel_id"}, {
+        "channel_id": channel_id,
+        "channel_title": str(channel.get("title") or "")[:200],
+        "channel_username": str(channel.get("username") or "")[:100],
+        "status": "approved",
+        "connected_at": datetime.now(timezone.utc).isoformat(),
+        "last_error": "",
+    })
+
+
+async def disable_partner_channel(channel_id: int) -> None:
+    await _partner_request("PATCH", {"channel_id": f"eq.{channel_id}"}, {"status": "paused"})
+
+
+async def due_partner_channels(exclude_channel_id: str = "") -> list[dict[str, Any]]:
+    from datetime import timedelta
+    cutoff = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+    rows = await _partner_request("GET", {
+        "select": "channel_id,channel_title,channel_username",
+        "status": "eq.approved",
+        "or": f"(last_published_at.is.null,last_published_at.lt.{cutoff})",
+        "order": "connected_at.asc", "limit": "50",
+    })
+    return [row for row in rows if str(row.get("channel_id")) != str(exclude_channel_id)]
+
+
+async def mark_partner_channel_published(channel_id: int) -> None:
+    await _partner_request("PATCH", {"channel_id": f"eq.{channel_id}"}, {
+        "last_published_at": datetime.now(timezone.utc).isoformat(), "last_error": ""
+    })
+
+
+async def mark_partner_channel_error(channel_id: int, error: str) -> None:
+    await _partner_request("PATCH", {"channel_id": f"eq.{channel_id}"}, {
+        "last_error": str(error)[:300]
+    })
+
+
 async def _orders_list() -> list[dict[str, Any]]:
     if _use_supabase():
         rows = await _supabase_request("GET", {
@@ -271,9 +341,9 @@ def get_channel_id() -> str:
     return "".join(os.getenv("ARION_CHANNEL_ID", "").split()) or _channel_setting("channel_id")
 
 
-async def publish_channel_post(text: str) -> bool:
-    """Publish a branded service poster with the generated caption."""
-    channel_id = get_channel_id()
+async def publish_channel_post(text: str, target_channel_id: str | int | None = None) -> bool:
+    """Publish a branded poster to the primary or an explicitly approved channel."""
+    channel_id = str(target_channel_id or get_channel_id())
     if not channel_id:
         logger.warning("ARION channel publishing skipped: channel is not connected")
         return False
@@ -390,23 +460,48 @@ async def telegram_webhook(request: Request):
     if isinstance(channel_post, dict):
         channel = channel_post.get("chat") or {}
         channel_text = str(channel_post.get("text") or "").strip().split()[0].lower() if channel_post.get("text") else ""
-        if channel_text in ("/arion_connect", "/arion_connect@arionstudio2026bot"):
-            channel_id = str(channel.get("id") or "")
-            if channel_id and channel.get("type") == "channel":
+        channel_id = str(channel.get("id") or "")
+        if channel_id and channel.get("type") == "channel":
+            if channel_text in ("/arion_connect", "/arion_connect@arionstudio2026bot"):
                 _channel_setting("channel_id", channel_id)
                 _channel_setting("channel_title", str(channel.get("title") or ""))
                 await _telegram("sendMessage", {
                     "chat_id": channel_id,
-                    "text": "✅ ARION kanali ulandi. Hozir birinchi rasmli reklama posti joylanadi; keyingilari har 15 daqiqada chiqadi."
+                    "text": "✅ ARION asosiy kanali ulandi. Birinchi rasmli reklama joylanadi; keyingilari har 15 daqiqada chiqadi."
                 })
-                logger.info("ARION Telegram channel connected: %s", channel_id)
-                # Publish once immediately so the owner can verify the channel connection.
+                logger.info("ARION Telegram primary channel connected: %s", channel_id)
                 await publish_channel_post(
                     "🎨 ARION Raqamli Studiyasi\n"
                     "Reklama dizayni • Sotuv matni • Mahsulot tavsifi • Tarjima va tahrir\n"
                     "Video ssenariy • AI biznes kontent • Raqamli shablonlar\n\n"
-                    "Xizmatga buyurtma berish: @ArionStudio2026Bot"
+                    "Xizmatga buyurtma berish: @ArionStudio2026Bot",
+                    target_channel_id=channel_id,
                 )
+            elif channel_text in ("/arion_partner_on", "/arion_partner_on@arionstudio2026bot"):
+                try:
+                    await register_partner_channel(channel)
+                    await _telegram("sendMessage", {
+                        "chat_id": channel_id,
+                        "text": "🤝 ARION hamkor kanali sifatida ulandi. Reklama ko‘pi bilan 24 soatda bir marta joylanadi. To‘xtatish uchun /arion_partner_off yuboring."
+                    })
+                    await publish_channel_post(
+                        "🎨 ARION Raqamli Studiyasi\n"
+                        "Reklama dizayni • Sotuv matni • Mahsulot tavsifi • Tarjima/tahrir\n"
+                        "Video ssenariy • AI biznes kontent • Raqamli shablonlar\n"
+                        "Buyurtma: @ArionStudio2026Bot",
+                        target_channel_id=channel_id,
+                    )
+                    await mark_partner_channel_published(int(channel_id))
+                    logger.info("ARION partner channel opted in: %s", channel_id)
+                except HTTPException as exc:
+                    logger.error("ARION partner opt-in failed for %s: %s", channel_id, exc.detail)
+                    await _telegram("sendMessage", {"chat_id": channel_id, "text": "❌ Hamkor kanalini ulashda xatolik. ARION server sozlamalarini tekshirish kerak."})
+            elif channel_text in ("/arion_partner_off", "/arion_partner_off@arionstudio2026bot"):
+                await disable_partner_channel(int(channel_id))
+                await _telegram("sendMessage", {
+                    "chat_id": channel_id,
+                    "text": "⏸ ARION reklamalari bu kanalda to‘xtatildi."
+                })
         return {"ok": True}
 
     # Inline mode: offer a compact service card that users can insert into chats.
@@ -469,6 +564,24 @@ async def telegram_webhook(request: Request):
             except HTTPException:
                 await _send(chat_id, "❌ Sinov bajarilmadi. Server logida sababini tekshirish kerak.")
             return {"ok": True}
+        elif command == "/partners":
+            try:
+                rows = await _partner_request("GET", {
+                    "select": "channel_title,channel_username,status,last_published_at",
+                    "order": "connected_at.desc", "limit": "50",
+                })
+                if not rows:
+                    await _send(chat_id, "🤝 Hozircha hamkor kanallar ulanmagan. Kanal administratori botni admin qilib, kanalga /arion_partner_on yuborishi kerak.")
+                else:
+                    lines = ["🤝 <b>ARION hamkor kanallari</b>"]
+                    for row in rows:
+                        title = html.escape(row.get("channel_title") or row.get("channel_username") or "Nomsiz kanal")
+                        status = "faol" if row.get("status") == "approved" else "to‘xtatilgan"
+                        lines.append(f"\\n• {title} — {status}")
+                    await _send(chat_id, "".join(lines))
+            except HTTPException:
+                await _send(chat_id, "❌ Hamkor kanallar ro‘yxatini olib bo‘lmadi.")
+            return {"ok": True}
         elif command == "/orders":
             rows = await _orders_list()
             if not rows:
@@ -523,7 +636,8 @@ async def telegram_webhook(request: Request):
                 "🛠 <b>ARION operator paneli</b>\\n"
                 "/orders — oxirgi 10 ta buyurtma\\n"
                 "/reply ID matn — mijozga javob yuborish\\n"
-                "/done ID — buyurtmani yakunlash"
+                "/done ID — buyurtmani yakunlash\\n"
+                "/partners — ruxsat bergan hamkor kanallar"
             )
             return {"ok": True}
         else:
