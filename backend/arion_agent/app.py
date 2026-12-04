@@ -421,6 +421,12 @@ Oxirida buyurtma uchun @ArionStudio2026Bot ga yozishni ayt. 500 belgidan oshirma
                 post = str(ad.get("post") or "").strip()
                 if len(post) < 40:
                     raise RuntimeError("AI reklama matni yetarli emas")
+                service_line = (
+                    "\\n\\n🎨 Reklama dizayni • ✍️ Sotuv matni • 📝 Mahsulot tavsifi"
+                    " • 🌐 Tarjima/tahrir • 🎬 Video ssenariy • 🤖 AI kontent • 📦 Raqamli shablonlar"
+                    "\\n📩 Buyurtma: @ArionStudio2026Bot"
+                )
+                post = post[:650] + service_line
                 published = await publish_channel_post(post)
                 if published:
                     audit("telegram_channel_post_published", {"characters":len(post),"interval_seconds":PUBLISH_INTERVAL_SECONDS})
