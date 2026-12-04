@@ -240,6 +240,47 @@ async def _orders_insert(user: dict[str, Any], chat_id: int, message_text: str) 
         conn.close()
 
 
+def _channel_setting(name: str, value: str | None = None) -> str:
+    conn = _db()
+    try:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS telegram_settings (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        """)
+        if value is not None:
+            conn.execute(
+                "INSERT INTO telegram_settings(key,value,updated_at) VALUES(?,?,?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+                (name, value, datetime.now(timezone.utc).isoformat()),
+            )
+            conn.commit()
+        row = conn.execute("SELECT value FROM telegram_settings WHERE key=?", (name,)).fetchone()
+        return str(row["value"]) if row else ""
+    finally:
+        conn.close()
+
+
+def get_channel_id() -> str:
+    return "".join(os.getenv("ARION_CHANNEL_ID", "").split()) or _channel_setting("channel_id")
+
+
+async def publish_channel_post(text: str) -> bool:
+    channel_id = get_channel_id()
+    if not channel_id:
+        logger.warning("ARION channel publishing skipped: channel is not connected")
+        return False
+    await _telegram("sendMessage", {
+        "chat_id": channel_id,
+        "text": text[:3900],
+        "disable_web_page_preview": True,
+    })
+    logger.info("ARION channel post published")
+    return True
+
+
 async def _telegram(method: str, payload: dict[str, Any]) -> dict[str, Any]:
     if not BOT_TOKEN:
         raise HTTPException(503, "Telegram bot tokeni Render’da sozlanmagan")
@@ -279,7 +320,8 @@ async def telegram_status():
         "webhook_path": "/v1/integrations/telegram/webhook",
         "customer_replies": bool(BOT_TOKEN and WEBHOOK_SECRET),
         "inline_mode_handler": bool(BOT_TOKEN),
-        "channel_publishing": False,
+        "channel_publishing": bool(get_channel_id()),
+        "channel_connected": bool(get_channel_id()),
         "note": "Bot foydalanuvchi yozgandan keyin javob beradi. Ommaviy kanalga avtomatik post yuborish alohida ruxsat va kanal identifikatorini talab qiladi."
     }
 
@@ -298,7 +340,7 @@ async def telegram_register_webhook(request: Request):
     result = await _telegram("setWebhook", {
         "url": webhook_url,
         "secret_token": WEBHOOK_SECRET,
-        "allowed_updates": ["message", "inline_query"],
+        "allowed_updates": ["message", "channel_post", "inline_query"],
         "drop_pending_updates": False
     })
     return {"ok": True, "webhook_url": webhook_url, "telegram_result": result.get("result")}
@@ -318,6 +360,24 @@ async def telegram_webhook(request: Request):
         update = await request.json()
     except Exception:
         raise HTTPException(400, "Telegram JSON noto‘g‘ri")
+
+    # The owner connects the intended ARION channel by posting /arion_connect there.
+    # Telegram sends channel_post updates only when the bot is an administrator.
+    channel_post = update.get("channel_post")
+    if isinstance(channel_post, dict):
+        channel = channel_post.get("chat") or {}
+        channel_text = str(channel_post.get("text") or "").strip().split()[0].lower() if channel_post.get("text") else ""
+        if channel_text in ("/arion_connect", "/arion_connect@arionstudio2026bot"):
+            channel_id = str(channel.get("id") or "")
+            if channel_id and channel.get("type") == "channel":
+                _channel_setting("channel_id", channel_id)
+                _channel_setting("channel_title", str(channel.get("title") or ""))
+                await _telegram("sendMessage", {
+                    "chat_id": channel_id,
+                    "text": "✅ ARION kanali ulandi. Avtomatik reklama postlari shu kanalga joylanadi."
+                })
+                logger.info("ARION Telegram channel connected: %s", channel_id)
+        return {"ok": True}
 
     # Inline mode: offer a compact service card that users can insert into chats.
     inline = update.get("inline_query")
@@ -506,7 +566,7 @@ async def register_webhook_on_startup() -> dict[str, Any]:
         result = await _telegram("setWebhook", {
             "url": base + "/v1/integrations/telegram/webhook",
             "secret_token": WEBHOOK_SECRET,
-            "allowed_updates": ["message", "inline_query"],
+            "allowed_updates": ["message", "channel_post", "inline_query"],
             "drop_pending_updates": False,
         })
         registered = bool(result.get("result"))
