@@ -396,31 +396,37 @@ async def scheduler_loop() -> None:
 
 
 async def marketing_publisher_loop() -> None:
-    """Publish immediately on startup, then retry at the configured interval."""
+    """Publish a channel ad on startup and every configured 15-minute interval.
+    Marketing must not depend on the separate research agent's active flag or AI key.
+    """
+    fallback_posts = (
+        "Mahsulotingizni internetda tushunarli tanitmoqchimisiz? ARION reklama dizayni, banner va ijtimoiy tarmoq postlari uchun maket tayyorlaydi. Buyurtma uchun botga yozing.",
+        "Sotuv posti uchun qisqa va aniq matn kerakmi? ARION mahsulot tavsifi, reklama matni va tarjima-tahrir xizmatlarini taklif qiladi. Buyurtma: @ArionStudio2026Bot",
+        "Biznesingiz uchun muntazam kontent g‘oyalari kerakmi? ARION video ssenariy, AI yordamidagi biznes kontenti va raqamli shablonlar tayyorlashga yordam beradi. Buyurtma: @ArionStudio2026Bot",
+        "Reklama rasmi bilan birga to‘g‘ri matn ham muhim. ARION dizayn, mahsulot tavsifi va Telegram/Instagram post matnlarini tayyorlaydi. Buyurtma: @ArionStudio2026Bot",
+    )
     while True:
         try:
-            with db() as c:
-                row = c.execute("SELECT active FROM profile WHERE id=1").fetchone()
-                active = bool(row["active"]) if row else False
             channel_id = get_channel_id()
-            if not active:
-                audit("telegram_channel_post_skipped", {"reason":"agent_paused"})
-            elif not channel_id:
+            if not channel_id:
                 audit("telegram_channel_post_skipped", {"reason":"channel_not_connected"})
-            elif not AI_KEY:
-                audit("telegram_channel_post_skipped", {"reason":"ai_key_missing"})
+                print("ARION_MARKETING: kanal ID topilmadi; /arion_connect kerak", flush=True)
             else:
-                system = """Sen ARION Raqamli Studiyasi uchun o‘zbek tilida reklama matni yozadigan marketing muharririsan.
+                post = ""
+                if AI_KEY:
+                    try:
+                        system = """Sen ARION Raqamli Studiyasi uchun o‘zbek tilida reklama matni yozadigan marketing muharririsan.
 Faqat JSON obyekt qaytar: { "post": "..." }.
-Bitta yangi, tabiiy, qisqa Telegram kanal posti yoz. ARION xizmatlari: reklama dizayni va banner maketlari,
-Telegram/Instagram post matnlari, mahsulot tavsifi, tarjima/tahrir, video ssenariy, biznes uchun AI kontent.
-Har safar boshqa xizmat yoki foydali maslahat burchagini tanla. Aniq va halol bo‘l: mavjud bo‘lmagan mijoz,
-natija, chegirma, narx, aksiya yoki kafolatni to‘qima. Bosim qilma, yolg‘on va'da berma.
-Oxirida buyurtma uchun @ArionStudio2026Bot ga yozishni ayt. 500 belgidan oshirma. Matnni o‘zbek lotinida yoz."""
-                ad = await ai_json(system, json.dumps({"brand":"ARION Raqamli Studiyasi","time":now()}, ensure_ascii=False), max_tokens=450)
-                post = str(ad.get("post") or "").strip()
+Bitta yangi, tabiiy, qisqa Telegram kanal posti yoz. Xizmatlar: reklama dizayni, sotuv matni,
+mahsulot tavsifi, tarjima/tahrir, video ssenariy, AI biznes kontent va raqamli shablonlar.
+Mavjud bo‘lmagan mijoz, natija, chegirma, narx yoki kafolatni to‘qima. O‘zbek lotinida yoz."""
+                        ad = await ai_json(system, json.dumps({"brand":"ARION Raqamli Studiyasi","time":now()}, ensure_ascii=False), max_tokens=450)
+                        post = str(ad.get("post") or "").strip()
+                    except Exception as ai_exc:
+                        print(f"ARION_MARKETING: AI matnida xato, tayyor matn ishlatiladi ({type(ai_exc).__name__})", flush=True)
                 if len(post) < 40:
-                    raise RuntimeError("AI reklama matni yetarli emas")
+                    minute_slot = int(datetime.now(timezone.utc).timestamp() // PUBLISH_INTERVAL_SECONDS)
+                    post = fallback_posts[minute_slot % len(fallback_posts)]
                 service_line = (
                     "\\n\\n🎨 Reklama dizayni • ✍️ Sotuv matni • 📝 Mahsulot tavsifi"
                     " • 🌐 Tarjima/tahrir • 🎬 Video ssenariy • 🤖 AI kontent • 📦 Raqamli shablonlar"
@@ -430,9 +436,10 @@ Oxirida buyurtma uchun @ArionStudio2026Bot ga yozishni ayt. 500 belgidan oshirma
                 published = await publish_channel_post(post)
                 if published:
                     audit("telegram_channel_post_published", {"characters":len(post),"interval_seconds":PUBLISH_INTERVAL_SECONDS})
-                    print("ARION_MARKETING: Telegram kanaliga reklama muvaffaqiyatli joylandi", flush=True)
+                    print("ARION_MARKETING: kanalga rasmli reklama joylandi", flush=True)
                 else:
                     audit("telegram_channel_post_skipped", {"reason":"telegram_publish_returned_false"})
+                    print("ARION_MARKETING: Telegram publish false qaytardi", flush=True)
         except Exception as exc:
             audit("telegram_channel_post_failed", {"error_type":type(exc).__name__,"error":str(exc)[:300]})
             print(f"ARION_MARKETING: reklama yuborilmadi ({type(exc).__name__}): {str(exc)[:200]}", flush=True)
